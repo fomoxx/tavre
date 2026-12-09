@@ -43,7 +43,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "less": "^4.2.0",
+    "less": "^4.9.1",
     "vue": "^3.2.37"
   },
   "devDependencies": {
