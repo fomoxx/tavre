@@ -1,0 +1,22 @@
+name: Feature Request
+description: Propose an improvement aligned with Tavre's local-first Canvas workspace
+title: '[Feature]: '
+labels: ['enhancement']
+body:
+  - type: markdown
+    attributes:
+      value: Before proposing large architectural shifts, please check `docs/canvas-workspace-plan.md`.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What friction or missing capability does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed design
+      description: Describe the UX, keyboard shortcuts, or privacy considerations.
+    validations:
+      required: true

@@ -1,0 +1,52 @@
+name: Bug Report
+description: Report an issue or regression in Tavre (Extension or Web Demo)
+title: '[Bug]: '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: Thank you for reporting an issue. Please do not include API keys, WebDAV passwords, or personal bookmark exports.
+  - type: input
+    id: version
+    attributes:
+      label: Tavre Version
+      placeholder: e.g. 4.3.0
+    validations:
+      required: true
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: Runtime Environment
+      options:
+        - Chrome / Chromium Extension
+        - Static Web Demo / Dev Server
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser & OS
+      placeholder: e.g. Chrome 131 on macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the expected behavior and what occurred instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      placeholder: |
+        1. Open a new tab
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Screenshots or console output (optional)
+      description: Mask any private URLs or secrets before pasting.

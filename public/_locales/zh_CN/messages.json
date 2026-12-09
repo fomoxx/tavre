@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Tavre — 空间化新标签页、书签与标签页管理",
+    "description": "扩展名称"
+  },
+  "extShortName": {
+    "message": "Tavre",
+    "description": "扩展简称"
+  },
+  "extDescription": {
+    "message": "开源液态玻璃新标签页：实时感知已开标签防重复、一键清桌收纳跨设备 WebDAV 同步、统一搜标签与书签，无需账号。",
+    "description": "扩展简介"
+  }
+}

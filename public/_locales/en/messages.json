@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Tavre — New Tab Workspace & Tab Manager",
+    "description": "Extension name displayed in Chrome Web Store and extension manager"
+  },
+  "extShortName": {
+    "message": "Tavre",
+    "description": "Short name of the extension"
+  },
+  "extDescription": {
+    "message": "Open-source Liquid Glass new tab: live open-tab awareness, one-click tab sweep, bookmark search, widgets & WebDAV sync. No account.",
+    "description": "Extension description displayed in Chrome Web Store and extension manager"
+  }
+}

@@ -1,0 +1,12 @@
+/build
+/.dev-build
+/node_modules
+/releases
+/test-results
+/playwright-report
+*.local
+.env
+.env.*
+!.env.example
+
+/dist-demo

@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Tavre — 新しいタブの空間ワークスペースとタブ管理",
+    "description": "拡張機能名"
+  },
+  "extShortName": {
+    "message": "Tavre",
+    "description": "拡張機能の短縮名"
+  },
+  "extDescription": {
+    "message": "オープンソースの Liquid Glass 新しいタブ。開いているタブ感知、ワンクリック整理、ブックマーク検索、ウィジェット、WebDAV 同期をアカウント不要で。",
+    "description": "拡張機能の説明"
+  }
+}

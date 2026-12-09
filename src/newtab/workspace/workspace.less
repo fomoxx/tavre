@@ -1,0 +1,361 @@
+.canvas-workspace-view {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--canvas-top-safe);
+  padding-bottom: var(--canvas-dock-safe);
+  height: 100dvh;
+  max-height: 100dvh;
+  --canvas-top-safe: 64px;
+  --canvas-dock-safe: 114px;
+  background: transparent;
+  color: var(--text-main);
+  overflow: hidden;
+}
+
+.canvas-workspace-view.dock-hidden {
+  --canvas-dock-safe: 24px;
+}
+
+.canvas-actions {
+  position: fixed;
+  top: 16px;
+  right: 24px;
+  z-index: 16;
+}
+
+.workspace-switcher-shell {
+  position: fixed;
+  top: 16px;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  z-index: 15;
+  width: min(860px, calc(100vw - 400px));
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+
+  &.is-live-open {
+    z-index: 25;
+  }
+}
+
+.top-island-group {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: 100%;
+  min-width: 0;
+  transition: gap 340ms var(--glass-spring);
+
+  &:hover,
+  &:focus-within,
+  &.is-live-open {
+    gap: 8px;
+  }
+}
+
+.island-slot {
+  display: flex;
+  align-items: center;
+}
+
+.island-slot-workspaces {
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 100%;
+  transition: opacity 220ms ease;
+}
+
+.top-island-group.is-live-open .island-slot-workspaces {
+  opacity: 0.82;
+
+  &:hover,
+  &:focus-within {
+    opacity: 1;
+  }
+}
+
+.island-slot-tabs {
+  flex: 0 0 auto;
+}
+
+.canvas-search-zone {
+  position: relative;
+  z-index: 7;
+  width: 100%;
+}
+
+.canvas-search-shell {
+  width: 100%;
+  position: relative;
+  pointer-events: auto;
+}
+
+.canvas-search-shell :deep(.search-shell) {
+  width: 100%;
+}
+
+.canvas-search-shell :deep(.search-container) {
+  min-height: 48px;
+  border-radius: 999px;
+}
+
+.canvas-search-shell :deep(.search-input) {
+  font-size: 14px;
+}
+
+.canvas-search-shell :deep(.hint-key),
+.canvas-search-shell :deep(.clear-icon) {
+  height: 26px;
+  min-width: 32px;
+  border-radius: 999px;
+}
+
+.staging-bar {
+  margin: 10px auto 0;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 4px 6px 4px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.staging-bar-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--text-sub);
+}
+
+.staging-bar-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: 0 0 6px;
+  background: var(--glass-live-dot);
+  box-shadow: 0 0 8px var(--glass-live-dot-glow);
+}
+
+.staging-bar-text {
+  white-space: nowrap;
+}
+
+.staging-bar-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--glass-separator);
+  flex-shrink: 0;
+}
+
+.staging-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.staging-resume-btn.glass-button {
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.staging-promote-btn {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--text-sub);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--text-main);
+  }
+}
+
+.canvas-scroll {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  position: relative;
+  z-index: 2;
+}
+
+.canvas-menu {
+  position: fixed;
+  z-index: 30;
+  width: 210px;
+  padding: 6px;
+  border-radius: var(--glass-radius);
+
+  button {
+    width: 100%;
+    min-height: 34px;
+    border: none;
+    color: var(--text-main);
+    padding: 0 10px;
+    text-align: left;
+    font-size: 13px;
+    cursor: pointer;
+
+    &.menu-item-disabled {
+      position: relative;
+      border-radius: var(--glass-radius-sm);
+      background-color: transparent;
+      color: var(--text-muted);
+      cursor: not-allowed;
+
+      &:focus-visible {
+        outline: 2px solid var(--glass-focus-outline);
+        outline-offset: -2px;
+      }
+
+      &::after {
+        content: attr(data-tooltip);
+        position: absolute;
+        left: calc(100% + 8px);
+        top: 50%;
+        transform: translateY(-50%) translateX(-4px);
+        width: max-content;
+        max-width: 224px;
+        padding: 6px 10px;
+        border-radius: var(--glass-radius-sm);
+        background-color: var(--glass-label-bg);
+        border: 1px solid var(--glass-border);
+        box-shadow: var(--glass-control-edge), var(--glass-elevation-1);
+        color: var(--glass-ink);
+        font-size: 11.5px;
+        font-weight: 500;
+        line-height: 1.4;
+        white-space: normal;
+        pointer-events: none;
+        opacity: 0;
+        z-index: 2;
+        transition:
+          opacity var(--glass-dur) var(--glass-ease),
+          transform var(--glass-dur) var(--glass-ease);
+      }
+
+      &.tooltip-left::after {
+        left: auto;
+        right: calc(100% + 8px);
+        transform: translateY(-50%) translateX(4px);
+      }
+
+      &:hover::after,
+      &:focus-visible::after {
+        opacity: 1;
+        transform: translateY(-50%) translateX(0);
+      }
+
+      @media (max-width: 720px) {
+        &::after,
+        &.tooltip-left::after {
+          left: 50%;
+          right: auto;
+          top: auto;
+          bottom: calc(100% + 6px);
+          transform: translateX(-50%) translateY(3px);
+        }
+
+        &:hover::after,
+        &:focus-visible::after {
+          transform: translateX(-50%) translateY(0);
+        }
+      }
+    }
+  }
+}
+
+.workspace-menu {
+  width: auto;
+  min-width: 196px;
+  max-width: 260px;
+}
+
+.canvas-dialog-input {
+  width: 100%;
+  height: 38px;
+  border-radius: var(--glass-radius-sm);
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+@media (max-width: 1100px) {
+  .workspace-switcher-shell {
+    width: calc(100vw - 240px);
+  }
+}
+
+@media (max-width: 720px) {
+  /* The switcher drops to its own row here (62px + 42px tall), so the Canvas starts below it. */
+  .canvas-workspace-view {
+    --canvas-top-safe: 108px;
+    --canvas-dock-safe: 102px;
+  }
+
+  .canvas-workspace-view.dock-hidden {
+    --canvas-dock-safe: 20px;
+  }
+
+  .canvas-actions {
+    top: 12px;
+    right: 14px;
+  }
+
+  .workspace-switcher-shell {
+    top: 62px;
+    width: calc(100vw - 28px);
+  }
+
+  .top-island-group {
+    gap: 6px;
+    width: 100%;
+
+    &:hover,
+    &:focus-within,
+    &.is-live-open {
+      gap: 6px;
+    }
+  }
+
+  .canvas-search-zone {
+    width: 100%;
+  }
+
+  .staging-bar {
+    padding: 8px 12px;
+    border-radius: var(--glass-radius);
+  }
+
+  .staging-bar-divider {
+    display: none;
+  }
+
+  .canvas-scroll {
+    width: 100%;
+  }
+
+  .result-actions {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  :deep(*) {
+    transition: none !important;
+    animation: none !important;
+  }
+}

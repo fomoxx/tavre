@@ -1,0 +1,60 @@
+{
+  "name": "tavre",
+  "displayName": "Tavre — New Tab Workspace & Tab Manager",
+  "shortName": "Tavre",
+  "version": "4.4.1",
+  "author": "Tavre",
+  "description": "Open-source Liquid Glass new tab: live open-tab awareness, one-click tab sweep, bookmark search, widgets & WebDAV sync. No account.",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://github.com/fomoxx/tavre#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fomoxx/tavre.git"
+  },
+  "bugs": {
+    "url": "https://github.com/fomoxx/tavre/issues"
+  },
+  "keywords": [
+    "new-tab",
+    "tab-manager",
+    "bookmarks",
+    "spatial-workspace",
+    "liquid-glass",
+    "webdav-sync",
+    "chrome-extension"
+  ],
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "icons": "node scripts/icons.mjs",
+    "screenshots": "node scripts/screenshots.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "build:demo": "vite build --config vite.demo.config.js",
+    "preview": "vite preview",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "fmt": "prettier --write .",
+    "zip": "npm run build && node scripts/package.mjs",
+    "lint": "eslint src tests scripts *.js",
+    "test": "node --test tests/*.test.js",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "less": "^4.2.0",
+    "vue": "^3.2.37"
+  },
+  "devDependencies": {
+    "@crxjs/vite-plugin": "^2.0.0-beta.19",
+    "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.63.0",
+    "@vitejs/plugin-vue": "^6.0.9",
+    "eslint": "^9.39.4",
+    "eslint-plugin-vue": "^10.11.1",
+    "globals": "^16.5.0",
+    "prettier": "^3.0.3",
+    "vite": "^7.3.6"
+  }
+}
