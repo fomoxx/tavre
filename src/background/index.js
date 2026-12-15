@@ -1,3 +1,4 @@
+import { upgradeDesktop } from '../newtab/workspace/migration.js';
 import { createSyncService, STORAGE_KEYS } from '../newtab/sync/service.js';
 import { hasOriginPermission } from '../newtab/shared/permissions.js';
 
@@ -110,7 +111,16 @@ chrome.permissions?.onRemoved?.addListener(() => {
 chrome.runtime.onStartup.addListener(() => {
   void initialize();
 });
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
+  if (reason === 'update') {
+    void syncService
+      .getMany(['settings', 'workspaces'])
+      .then((snapshot) => {
+        const next = upgradeDesktop(previousVersion, snapshot);
+        if (next) return syncService.set('settings', next, { base: snapshot.settings || {} });
+      })
+      .catch(() => console.warn('Tavre could not preserve the previous desktop defaults.'));
+  }
   void initialize();
 });
 void initialize();

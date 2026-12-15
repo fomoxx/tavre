@@ -94,6 +94,7 @@ test('cross-device bookmark resolution never makes an unchanged layout newer tha
       return () => h('div');
     },
   });
+  app.provide('initialDesk', await storage.getMany(['workspaces', 'workspaceSettings']));
   app.mount({});
   try {
     await settle();

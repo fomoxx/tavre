@@ -6,6 +6,7 @@
         v-glass-lens
         type="button"
         class="icon-btn glass-chrome glass-hover"
+        aria-haspopup="dialog"
         :title="$t('settings')"
         @click="$emit('settings')"
       >
@@ -55,7 +56,8 @@ defineEmits(['settings', 'sync-settings']);
   width: 38px;
   height: 38px;
   flex: 0 0 38px;
-  border-radius: 999px;
+  border-radius: calc(var(--glass-radius-bar) - 2px);
+  corner-shape: round;
   color: var(--text-sub);
   display: inline-flex;
   align-items: center;

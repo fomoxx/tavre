@@ -3,7 +3,6 @@ import { demoWorkspaces } from '../bookmarks/demo.js';
 
 const isExtensionRuntime = () => typeof location !== 'undefined' && location.protocol === 'chrome-extension:';
 const isDevelopment = typeof location !== 'undefined' && !isExtensionRuntime();
-const isStaticDemo = import.meta.env?.VITE_STATIC_DEMO === '1';
 const LOCAL_CONFIG_KEY = 'tavre_config';
 const events = new EventTarget();
 const emit = (keys, source = 'storage.set') =>
@@ -36,9 +35,6 @@ const localService = createSyncService({
     if (!isDevelopment) return callbackStorage('get', STORAGE_KEYS);
     const config = readDev();
     if (!Array.isArray(config.workspaces) || !config.workspaces.length) config.workspaces = demoWorkspaces;
-    if (isStaticDemo && !config.settings?.faviconProvider) {
-      config.settings = { ...config.settings, faviconProvider: 'favicon-im' };
-    }
     return config;
   },
   write: async (patch) => {

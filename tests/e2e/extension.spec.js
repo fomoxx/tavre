@@ -89,13 +89,13 @@ test('production extension loads, manages settings tabs, and keeps bookmark edit
     await expect(dialog).toHaveCount(0);
 
     await page.locator('.search-input').fill('Vue fixture');
-    await page.locator('.result-row').click({ button: 'right' });
+    await page.locator('[data-result-kind="bookmark"]').click({ button: 'right' });
     await page.getByText('Edit', { exact: true }).click();
     await page.locator('.modal-content input').first().fill('Vue edited');
     await page.getByRole('button', { name: 'Submit', exact: true }).click();
     await expect.poll(() => worker.evaluate(async () => (await chrome.bookmarks.search('Vue edited')).length)).toBe(1);
     await page.locator('.search-input').fill('Vue edited');
-    await page.locator('.result-row').click({ button: 'right' });
+    await page.locator('[data-result-kind="bookmark"]').click({ button: 'right' });
     await page.getByText('Pin', { exact: true }).click();
     await expect(page.locator('.dock-item[draggable="true"]')).toHaveCount(1);
     await page.keyboard.press('Escape');
@@ -214,6 +214,7 @@ test('extension loads direct favicons, supports provider switching and cache ref
 });
 
 test('background automatically syncs two devices, preserves concurrent edits, and restores conflict history', async () => {
+  test.setTimeout(60000);
   const { createServer } = await import('node:http');
   const { createDav, workspace } = await import('../sync-fixtures.js');
   const dav = createDav();
@@ -281,7 +282,10 @@ test('background automatically syncs two devices, preserves concurrent edits, an
               workspaceSettings: { activeWorkspaceId: 'w' },
             });
           },
-          [workspace(), workspace('deleted-daily', { order: 1, isDefault: false, updatedAt: 20, deletedAt: 20 })]
+          [
+            workspace('w', { stamp: 'grove' }),
+            workspace('deleted-daily', { order: 1, isDefault: false, updatedAt: 20, deletedAt: 20 }),
+          ]
         );
       const page = await context.newPage();
       await page.goto(origin + '/newtab.html');
@@ -319,6 +323,7 @@ test('background automatically syncs two devices, preserves concurrent edits, an
       devices.push({ page, worker, origin, context });
     }
     const [a, b] = devices;
+    await expect(b.page.locator('.workspace-dot.active [data-stamp]')).toHaveAttribute('data-stamp', 'grove');
     await a.page.locator('.sync-status-trigger').click();
     const statusPanel = a.page.locator('.sync-status-panel');
     await expect(statusPanel).toBeVisible();
@@ -404,6 +409,85 @@ test('background automatically syncs two devices, preserves concurrent edits, an
     await send(b.page, 'TAVRE_SYNC', 'synchronize');
     const after = await send(b.page, 'TAVRE_STORAGE', 'getMany', { keys: ['workspaces'] });
     expect(after.workspaces.find((w) => w.id === 'w').name).toBe(aStatus.state.conflicts[0].value.name);
+    // Split these changes between two devices while auto sync is paused. Both
+    // open tabs should apply the other device's switches without a reload.
+    const openAppearance = async (page) => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.locator('.setting-dialog').getByRole('button', { name: 'Appearance' }).click();
+    };
+    await a.page.keyboard.press('Escape');
+    await a.page.getByRole('button', { name: 'Explore Earth', exact: true }).click();
+    await a.page.getByRole('button', { name: 'Find a city' }).click();
+    await a.page.getByRole('textbox', { name: 'Find a city' }).fill('Tokyo');
+    await a.page.getByRole('textbox', { name: 'Find a city' }).press('Enter');
+    await a.page.getByRole('button', { name: 'Set as starting city' }).click();
+    await expect(a.page.getByRole('button', { name: 'Starting city', exact: true })).toBeVisible();
+    await a.page.keyboard.press('Escape');
+    await expect(a.page.locator('.atlas')).toHaveCount(0);
+    await openAppearance(a.page);
+    await a.page.locator('[data-wallpaper-preset="default"]').click();
+    await a.page.locator('[data-wallpaper-preset="orbit"]').click();
+    await a.page.locator('.wallpaper-adjustments input').last().fill('20');
+    await a.page.keyboard.press('Escape');
+    for (const [device, fields, initiallyOn] of [
+      [a, ['Tavre logo', 'Hide bottom Dock'], false],
+      [b, ['Explore Earth and wallpaper', 'Action bar'], true],
+    ]) {
+      await openAppearance(device.page);
+      for (const name of fields) {
+        const toggle = device.page.getByRole('switch', { name });
+        await expect(toggle).toBeChecked({ checked: initiallyOn });
+        await toggle.click();
+        await expect(toggle).toBeChecked({ checked: !initiallyOn });
+      }
+    }
+    for (const device of [a, b, a]) await send(device.page, 'TAVRE_SYNC', 'synchronize');
+    for (const { page } of devices) {
+      await expect(page.locator('.wordmark')).toBeVisible();
+      await expect(page.locator('.mini-dock')).toBeHidden();
+      const { settings } = await send(page, 'TAVRE_STORAGE', 'getMany', { keys: ['settings'] });
+      expect(settings).toMatchObject({
+        showLogo: true,
+        hideDock: true,
+        showWallpaperButton: false,
+        showActionBar: false,
+
+        orbitCity: 'tokyo',
+        wallpaper: { presetId: 'orbit', dim: 20 },
+      });
+      await page.keyboard.press('Escape');
+      await expect(
+        page.locator('.dock-wrap, .desk-clock, .ambient-left, .ambient-right').filter({ visible: true })
+      ).toHaveCount(0);
+      await expect(page.locator('.search-input')).toBeVisible();
+    }
+    await openAppearance(b.page);
+    await b.page.getByRole('switch', { name: 'Tavre logo' }).click();
+    await expect(b.page.locator('.wordmark')).toBeHidden();
+    for (const device of [b, a]) await send(device.page, 'TAVRE_SYNC', 'synchronize');
+    await expect(a.page.locator('.wordmark')).toBeHidden();
+    await expect(a.page.locator('.ambient-right')).toBeHidden();
+    // Move an existing link via the overview. Only persisted workspaces travel
+    // to the other device. An undo must also send the new workspace's tombstone.
+    await a.page.bringToFront();
+    await a.page.getByTestId('live-tabs-trigger').click();
+    await a.page.locator('[data-target="w"] [data-mini-id="link"]').click();
+    await a.page.locator('[data-target="new"]').click();
+    await expect(a.page.locator('.overview .undo-transfer')).toBeVisible();
+    const syncAndRead = async () => {
+      for (const device of [a, b]) await send(device.page, 'TAVRE_SYNC', 'synchronize');
+      const { workspaces } = await send(b.page, 'TAVRE_STORAGE', 'getMany', { keys: ['workspaces'] });
+      return workspaces.filter((w) => !w.deletedAt);
+    };
+    const moved = await syncAndRead();
+    expect(moved.find((w) => w.id === 'w').items).toHaveLength(0);
+    const created = moved.find((w) => !['w', 'a-other', 'a-new'].includes(w.id));
+    expect(created.items).toMatchObject([{ instanceId: 'link', cachedUrl: 'https://example.org/' }]);
+    await a.page.locator('.overview .undo-transfer').click();
+    await expect(a.page.locator('.overview .undo-transfer')).toHaveCount(0);
+    const undone = await syncAndRead();
+    expect(undone.find((w) => w.id === 'w').items).toMatchObject([{ instanceId: 'link' }]);
+    expect(undone.find((w) => w.id === created.id)).toBeUndefined();
     expect(
       dav.calls
         .filter((c) => c.method === 'PUT' && /\/device-/.test(c.url))
@@ -552,6 +636,17 @@ test('extension Live Desk enforces strict URL matching, focuses open tabs, dedup
     await rootDupPage.goto(rootUrl);
     await page.bringToFront();
     await expect(page.getByTestId('live-tabs-dup-badge')).toBeVisible();
+    await page.getByTestId('live-tabs-trigger').click();
+    // With no host grants, the tabs permission supplies both the title and URL.
+    await expect(page.locator('.live-tab-main').filter({ hasText: 'Local /guide/introduction' })).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await page.locator('.search-input').fill('Local /guide/introduction');
+    await page.locator('.result-open').filter({ hasText: 'Local /guide/introduction' }).first().click();
+    await expect
+      .poll(() => worker.evaluate(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.url))
+      .toBe(guideUrl);
+    await page.bringToFront();
+    await page.keyboard.press('Escape');
     await page.getByTestId('live-tabs-trigger').click();
     await page.getByTestId('dedupe-tabs-btn').click();
     await expect

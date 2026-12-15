@@ -1,7 +1,6 @@
-import { computed, ref, onMounted, onUnmounted } from 'vue';
-import { isDevelopment, storage } from '../sync/storage.js';
+import { computed, ref, shallowRef, inject, onMounted, onUnmounted } from 'vue';
+import { storage } from '../sync/storage.js';
 import { createBookmarkIndex, flattenBookmarkTree } from '../bookmarks/bookmarks.js';
-import { demoWorkspaces } from '../bookmarks/demo.js';
 import {
   normalizeWorkspaceSettings,
   normalizeWorkspaces,
@@ -10,9 +9,14 @@ import {
   shouldApplyWorkspaceSettings,
 } from './workspace.js';
 
-export function useWorkspaces(allBookmarks) {
-  const workspaceSettings = ref(normalizeWorkspaceSettings());
-  const workspaces = ref([]);
+export function useWorkspaces(
+  allBookmarks,
+  bookmarkIndex = computed(() => createBookmarkIndex(flattenBookmarkTree(allBookmarks.value)))
+) {
+  const initial = inject('initialDesk');
+  const workspaceSettings = ref(normalizeWorkspaceSettings(initial.workspaceSettings));
+  // All writes replace the snapshot. Avoid proxying every item in every desk.
+  const workspaces = shallowRef(initial.workspaces);
   let unsubscribeStorage;
   let interacting = false,
     pendingRefresh = false;
@@ -35,8 +39,7 @@ export function useWorkspaces(allBookmarks) {
     () => visibleWorkspaces.value.find((workspace) => workspace.id === activeWorkspaceId.value) || null
   );
   const activeItems = computed(() => activeWorkspace.value?.items || []);
-  const flattenedBookmarks = computed(() => flattenBookmarkTree(allBookmarks.value, []));
-  const bookmarkIndex = computed(() => createBookmarkIndex(flattenedBookmarks.value));
+  const flattenedBookmarks = computed(() => bookmarkIndex.value.bookmarks);
   const resolvedItems = computed(() =>
     activeItems.value.map((item) => resolveWorkspaceItem(item, bookmarkIndex.value))
   );
@@ -53,26 +56,18 @@ export function useWorkspaces(allBookmarks) {
     await storage.set('workspaceSettings', nextSettings);
   };
 
-  const syncActiveWorkspaceId = async () => {
-    const latestSettings = normalizeWorkspaceSettings(await storage.get('workspaceSettings'));
-    const nextActiveWorkspaceId = resolveActiveWorkspaceId(latestSettings, workspaces.value);
-
-    if (shouldApplyWorkspaceSettings(latestSettings, workspaceSettings.value)) {
-      workspaceSettings.value = latestSettings;
-    }
-    if (!nextActiveWorkspaceId || latestSettings.activeWorkspaceId === nextActiveWorkspaceId) {
-      return;
-    }
-
-    await persistSettings({ activeWorkspaceId: nextActiveWorkspaceId });
-  };
-
   const persistWorkspaces = async (nextWorkspaces) => {
     const base = workspaces.value;
     const normalizedWorkspaces = normalizeWorkspaces(nextWorkspaces);
     workspaces.value = normalizedWorkspaces;
-    const saved = await storage.set('workspaces', normalizedWorkspaces, { base });
-    if (saved) workspaces.value = saved;
+    const optimistic = workspaces.value;
+    try {
+      const saved = await storage.set('workspaces', normalizedWorkspaces, { base });
+      if (saved && workspaces.value === optimistic) workspaces.value = saved;
+    } catch (error) {
+      if (workspaces.value === optimistic) workspaces.value = base;
+      throw error;
+    }
   };
 
   const updateWorkspace = async (workspaceId, updater) => {
@@ -102,24 +97,9 @@ export function useWorkspaces(allBookmarks) {
     await persistSettings({ activeWorkspaceId: workspaceId });
   };
 
-  onMounted(async () => {
-    const storedCanvasSettings = normalizeWorkspaceSettings(await storage.get('workspaceSettings'));
-    if (shouldApplyWorkspaceSettings(storedCanvasSettings, workspaceSettings.value)) {
-      workspaceSettings.value = storedCanvasSettings;
-    }
-    const storedWorkspaces = await storage.get('workspaces');
-    const initialSource =
-      Array.isArray(storedWorkspaces) && storedWorkspaces.length
-        ? storedWorkspaces
-        : isDevelopment
-          ? demoWorkspaces
-          : storedWorkspaces;
-    const normalizedStoredWorkspaces = normalizeWorkspaces(initialSource);
-    workspaces.value = normalizedStoredWorkspaces;
-    if (!Array.isArray(storedWorkspaces) || !storedWorkspaces.length) {
-      await storage.set('workspaces', workspaces.value);
-    }
-    await syncActiveWorkspaceId();
+  onMounted(() => {
+    if (activeWorkspaceId.value && workspaceSettings.value.activeWorkspaceId !== activeWorkspaceId.value)
+      void persistSettings({ activeWorkspaceId: activeWorkspaceId.value });
 
     if (typeof window !== 'undefined') {
       window.addEventListener('pointerdown', beginInteraction, true);

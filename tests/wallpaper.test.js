@@ -13,22 +13,24 @@ import {
   MAX_WALLPAPER_BYTES,
 } from '../src/newtab/shared/wallpaper.js';
 test('wallpaper presets, clamping and missing local image fallback', async () => {
-  assert.equal(WALLPAPER_PRESETS.length, 5);
+  assert.equal(WALLPAPER_PRESETS.length, 2);
+  assert.equal(normalizeWallpaper().presetId, 'orbit');
+  assert.equal(normalizeWallpaper({ presetId: 'orbit' }).presetId, 'orbit');
+  assert.equal(normalizeWallpaper({ presetId: 'lake' }).presetId, 'default');
+  assert.equal(normalizeWallpaper({ presetId: 'default' }).presetId, 'default');
   assert.match(getWallpaperPreviewBackground(WALLPAPER_PRESETS[0], false), /linear-gradient/);
   assert.match(getWallpaperPreviewBackground(WALLPAPER_PRESETS[0], true), /linear-gradient/);
-  assert.equal(getWallpaperPreviewBackground(WALLPAPER_PRESETS[1], false), WALLPAPER_PRESETS[1].lightGradient);
+  assert.equal(getWallpaperPreviewBackground(WALLPAPER_PRESETS[1], false), WALLPAPER_PRESETS[1].previewLight);
   assert.deepEqual(normalizeWallpaper({ presetId: 'missing', blur: 99, dim: -1 }), {
     mode: 'preset',
     presetId: 'default',
     blur: 32,
     dim: 0,
   });
-  assert.equal(
-    resolveWallpaperCss({ mode: 'custom', presetId: 'fjord' }).lightImage,
-    WALLPAPER_PRESETS[1].lightGradient
-  );
-  assert.equal(resolveWallpaperCss({ mode: 'custom' }, { customUrl: 'https://example.com/a.png' }).hasCustom, false);
-  assert.equal(resolveWallpaperCss({ mode: 'custom' }, { customUrl: 'blob:abc' }).hasCustom, true);
+  for (const presetId of ['fjord', 'dune', 'sage', 'prism', 'lake'])
+    assert.equal(resolveWallpaperCss({ presetId }).isPresetDefault, true);
+  assert.equal(normalizeWallpaper({ presetId: 'landmarks' }).presetId, 'orbit');
+  assert.equal(resolveWallpaperCss({ mode: 'custom', presetId: 'orbit' }).lightImage, 'none');
   const values = {};
   await applyWallpaper(
     { blur: 5, dim: 30 },
@@ -113,33 +115,13 @@ test('custom wallpaper storage validates files and supports CRUD', async () => {
   assert.equal(await loadCustomWallpaper(options), null);
 });
 
-test('wallpaper application revokes URLs and ignores stale loads', async () => {
+test('retired wallpaper photos stay private in local storage and are never loaded as backgrounds', async () => {
   const indexedDB = memoryIndexedDB();
-  const revoked = [];
-  let count = 0;
-  const URL = { createObjectURL: () => `blob:${++count}`, revokeObjectURL: (url) => revoked.push(url) };
-  const values = {};
-  const root = {
-    dataset: {},
-    style: {
-      setProperty: (key, value) => {
-        values[key] = value;
-      },
-    },
-  };
-  const options = { indexedDB, URL, document: { documentElement: root } };
+  const options = { indexedDB, document: { documentElement: { dataset: {} } } };
   await saveCustomWallpaper(new Blob(['x'], { type: 'image/png' }), options);
-  await applyWallpaper({ mode: 'custom', blur: 2 }, options);
-  assert.equal(root.dataset.wallpaperActive, 'true');
-  assert.equal(values['--app-wallpaper-scale'], '1.06');
-  await applyWallpaper({ presetId: 'default' }, options);
-  assert.deepEqual(revoked, ['blob:1']);
-  assert.equal(root.dataset.wallpaperActive, 'false');
-  assert.equal(values['--app-wallpaper-scale'], '1');
-  const pending = applyWallpaper({ mode: 'custom' }, options);
-  await applyWallpaper({ presetId: 'fjord' }, options);
-  await pending;
-  assert.equal(values['--app-wallpaper-light'], WALLPAPER_PRESETS[1].lightGradient);
-  assert.equal(root.dataset.wallpaperActive, 'true');
-  assert.deepEqual(revoked, ['blob:1', 'blob:2']);
+  await applyWallpaper({ mode: 'custom' }, options);
+  assert.equal(options.document.documentElement.dataset.wallpaperActive, 'false');
+  assert.equal(await hasCustomWallpaper(options), true);
+  await applyWallpaper({ presetId: 'orbit' }, options);
+  assert.equal(options.document.documentElement.dataset.landscape, 'orbit');
 });

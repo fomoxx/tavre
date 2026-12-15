@@ -2,6 +2,7 @@
   <div v-if="password" class="glass-input-wrap glass-field" :class="{ 'is-disabled': disabled }">
     <input
       ref="inputRef"
+      :aria-label="ariaLabel || undefined"
       :type="revealed ? 'text' : 'password'"
       class="glass-input-inner"
       :value="value"
@@ -15,9 +16,8 @@
     <button
       type="button"
       class="glass-input-toggle"
-      :aria-label="revealed ? 'Hide password' : 'Show password'"
+      :aria-label="revealed ? $t('hideSecret') : $t('showSecret')"
       :disabled="disabled"
-      tabindex="-1"
       @click="revealed = !revealed"
     >
       <svg
@@ -43,6 +43,7 @@
   <input
     v-else
     ref="inputRef"
+    :aria-label="ariaLabel || undefined"
     :type="type"
     class="glass-input glass-field"
     :value="value"
@@ -59,6 +60,7 @@
 import { ref } from 'vue';
 
 defineProps({
+  ariaLabel: { type: String, default: '' },
   value: {
     type: [String, Number],
     default: '',
@@ -109,7 +111,7 @@ defineExpose({
   min-height: 36px;
   height: 36px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: var(--glass-radius-field);
   font: inherit;
   font-size: 13.5px;
   font-weight: 460;
@@ -121,7 +123,7 @@ defineExpose({
   min-height: 36px;
   height: 36px;
   padding: 0 8px 0 12px;
-  border-radius: 10px;
+  border-radius: var(--glass-radius-field);
   display: inline-flex;
   align-items: center;
   gap: 6px;

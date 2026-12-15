@@ -1,0 +1,44 @@
+Tavre • Earth imagery
+
+These four local 4096 × 2048 WebP textures use equirectangular coordinates
+with north at the top and Greenwich at the center. They combine historical
+observations from different years for an artistic view of Earth.
+
+day.webp
+NASA Earth Observatory, Blue Marble Next Generation with Topography,
+August 2004. Resampled from the 5400 × 2700 color mosaic.
+https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography/
+
+night.webp
+NASA Earth Observatory, Black Marble, 2016. Based on Suomi NPP VIIRS data.
+Resampled from the 3 km grayscale map with contrast adjusted for rendering.
+https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/
+
+NASA Earth Science imagery reuse guidance
+https://science.nasa.gov/earth/faq/
+
+clouds.webp
+Matt Eason, Daily Cloud Maps, 27 July 2022, grayscale, CC0 1.0.
+https://github.com/matteason/daily-cloud-maps/releases/tag/2022-07-27
+https://creativecommons.org/publicdomain/zero/1.0/
+Imagery provided by NASA's Global Imagery Browse Services (GIBS), part
+of NASA's Earth Observing System Data and Information System (EOSDIS).
+
+water.webp
+Made with Natural Earth. Rasterized from the public domain 1:10m ocean
+and lake polygons. White indicates water.
+https://www.naturalearthdata.com/downloads/10m-physical-vectors/
+https://www.naturalearthdata.com/about/terms-of-use/
+
+
+lit.webp and unlit.webp (including -en and -ja variants)
+Rendered with scripts/orbit-plates.mjs from the four textures above.
+The desktop combines these exposures with a time-dependent sunlight mask.
+
+City centers use approximate coordinates from Wikidata (P625, CC0)
+and Natural Earth Populated Places (public domain).
+https://www.wikidata.org/wiki/Property:P625
+https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/
+
+Solar position follows the US Naval Observatory approximation.
+https://aa.usno.navy.mil/faq/sun_approx

@@ -1,0 +1,172 @@
+:root {
+  --orbit-wallpaper: url('/orbit/unlit-en.webp');
+  --orbit-day: url('/orbit/lit-en.webp');
+  &[lang='zh'] {
+    --orbit-wallpaper: url('/orbit/unlit.webp');
+    --orbit-day: url('/orbit/lit.webp');
+  }
+  &[lang='ja'] {
+    --orbit-wallpaper: url('/orbit/unlit-ja.webp');
+    --orbit-day: url('/orbit/lit-ja.webp');
+  }
+}
+
+/* The orbital scene has its own ink and tint. Dialogs keep the chosen light/dark
+   palette, and solid accessibility modes use the standard opaque tokens. */
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  :root[data-landscape='orbit'] {
+    --line-soft: #ffffff35;
+    --orbit-polish: linear-gradient(157deg, #e9f4ff38, #bcd8ff0e 39%, #779bd904 66%, #c2ddff26);
+    --orbit-bevel: inset 0 3px 6px -4px #ffffff9c, inset 0 -6px 10px -7px #aed8ffbf;
+    .canvas-workspace-view {
+      --desk-ink: #fff;
+      --desk-shadow: 0 1px 4px #16203970, 0 2px 14px #111b37a1;
+      --clock-shadow: 0 3px 28px #141a4126;
+      --desk-icon-shadow: drop-shadow(0 1px 3px #16203977);
+    }
+    .workspace-switcher,
+    .live-tabs-trigger,
+    .workspace-toolbar .icon-btn,
+    .sync-status-trigger,
+    .dock-shell {
+      --glass-ink: #fff;
+      --glass-ink-2: #fffffff2;
+      --glass-ink-blend: normal;
+      --glass-separator: #ffffff50;
+      --glass-row-selected: #f6faffd6;
+      --glass-glow: var(--orbit-bevel);
+      --glass-light: var(--orbit-polish);
+      --glass-lift-max: 0.065;
+      --_rgb: 27, 47, 80;
+      --_alpha: calc(0.52 * var(--glass-tint-scale));
+      --_elev: 0 4px 10px -3px #0e19332b, 0 12px 30px -6px #1013291a;
+      --_filter: blur(calc(0.75px + 11.25px * var(--glass-tint-scale))) saturate(136%) brightness(0.92);
+      color: white;
+    }
+    .workspace-switcher {
+      .workspace-dot.active {
+        color: #283046;
+        text-shadow: none;
+      }
+      .workspace-dot:not(.active) {
+        text-shadow: 0 1px 4px #131b344d;
+      }
+      .workspace-add,
+      .workspace-import {
+        color: #fff;
+      }
+    }
+    .sync-status-trigger.is-error {
+      color: #ffddd8;
+    }
+    .live-tabs-dup {
+      color: #fff3db;
+    }
+    .icon-btn svg {
+      width: 19px;
+      height: 19px;
+    }
+    .dock-shell {
+      --glass-light: linear-gradient(156deg, #ecf6ff40, #cde7ff0d 58%, #b8dcff30);
+      --glass-control-bg: #ffffff17;
+      --glass-control-border: #ffffff19;
+      --glass-control-edge: inset 0 1px 0 #ffffff29, 0 1px 3px #0f1c301a;
+      --glass-control-hover: #ffffff38;
+      --_filter: blur(calc(0.75px + 11.25px * var(--glass-tint-scale))) saturate(152%) brightness(0.97);
+    }
+    .canvas-item {
+      --glass-ink: #fff;
+      --glass-ink-2: #edf4ff;
+      --glass-ink-blend: normal;
+      --glass-control-bg: #ffffff1c;
+      --glass-control-hover: #ffffff30;
+      --glass-control-border: #ffffff30;
+      --glass-control-edge: inset 0 1px 0 #ffffff25;
+      --glass-field-bg: #09183047;
+      --glass-field-inset: inset 0 1px 3px #05102638;
+      --glass-separator: #d6e7ff3b;
+      --glass-row-hover: #ffffff17;
+      --status-ok: #7ff5c5;
+      --status-error: #ffc5b9;
+      --_rgb: 12, 26, 51;
+      --_alpha: calc(0.36 + 0.32 * var(--glass-tint-scale));
+      --_filter: blur(calc(8px + 8px * var(--glass-tint-scale))) saturate(142%) brightness(0.69);
+      --glass-border: #d4e7ff40;
+      --glass-edge: inset 1px 1px 0 #ffffff50, inset -1px -1px 0 #d3e8ff35;
+      --glass-glow: var(--orbit-bevel);
+      --glass-light: radial-gradient(90% 50% at 4% 0%, #c6e5ff16, transparent), var(--orbit-polish);
+      --_elev: 0 6px 18px -5px #02091d52;
+    }
+    .search-container.glass-focus {
+      --_rgb: 19, 37, 66;
+      --_alpha: calc(0.24 + 0.5 * var(--glass-tint-scale));
+      --_filter: blur(calc(1px + 17px * var(--glass-tint-scale))) saturate(158%) brightness(0.76);
+      --glass-lift-max: 0.04;
+      --_elev: 0 2px 4px #12244214, 0 12px 26px -7px #14203a38;
+      --glass-ink-blend: normal;
+      --glass-control-bg: #ffffff33;
+      color: var(--glass-ink);
+      .search-input {
+        height: 44px;
+      }
+      &:has(.search-input:not(:placeholder-shown)) {
+        --_alpha: calc(0.65 + 0.24 * var(--glass-tint-scale));
+      }
+      --glass-glow: inset 0 4px 8px -5px #f5faff91, inset 0 -8px 12px -7px #9fccffb0;
+      --glass-light: var(--orbit-polish);
+      --glass-control-border: #ffffff2e;
+      --glass-control-edge: inset 0 1px 0 #ffffff19;
+      .hint-key {
+        background: #08173938;
+      }
+      --glass-ink: #fff;
+      --glass-ink-2: #edf0ff;
+      --glass-separator: #ffffff42;
+      --accent: white;
+    }
+
+    --glass-reflection: #659fea;
+    body::before {
+      background-color: #040817;
+      background-size: cover;
+    }
+    body::after {
+      background-image: linear-gradient(to bottom, #03071433 0%, #03091800 35%, #07183247 61%, #030918ae);
+    }
+    // Both exposures use the same 5:3 projection. Cover the viewport and
+    // crop the illumination mask by the same amount, even in portrait.
+    .orbit-dayside {
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      pointer-events: none;
+      filter: blur(var(--app-wallpaper-blur, 0px));
+      transform: scale(var(--app-wallpaper-scale, 1));
+      &::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        opacity: var(--sun-glow, 0);
+        --at: calc(50% + var(--sun-x, 0) * max(100vw, 166.6667vh)) calc(50% + var(--sun-y, 0) * max(60vw, 100vh));
+        background:
+          radial-gradient(ellipse 16vmin 0.4vmin at var(--at), #fff6cc, transparent),
+          radial-gradient(
+            circle at var(--at),
+            #fff 0.65vmin,
+            #fff5a7 1vmin,
+            #ffae53e6 1.6vmin,
+            #ff722b91 4vmin,
+            #ff602825 11vmin,
+            transparent 22vmin
+          );
+      }
+    }
+    :is(.orbit-dayside, .mini-scene, .mini-background)::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--orbit-day) center / cover;
+      mask: var(--sun-mask, none) center / cover no-repeat;
+    }
+  }
+}

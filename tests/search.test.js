@@ -103,3 +103,24 @@ test('searchUnified indexes non-bookmark workspace links by title, pinyin, URL, 
   const byInitials = searchUnified({ query: 'pr', workspaceLinks });
   assert.equal(byInitials.sections[0].items[0].link.instanceId, 'tmp-2');
 });
+
+test('typing and backspacing preserve case-sensitive initials and polyphone alternatives', () => {
+  const bookmarks = [
+    { id: 'camel', title: 'GitHub', folderPath: '前端文档' },
+    { id: 'flat', title: 'github', folderPath: '重复标签' },
+  ];
+  for (const [query, ids] of [
+    ['gh', ['camel']],
+    ['qdw', ['camel']],
+    ['cf', ['flat']],
+    ['zf', ['flat']],
+    ['前端', ['camel']],
+    ['git', ['camel', 'flat']],
+    ['gh', ['camel']],
+  ]) {
+    assert.deepEqual(
+      searchUnified({ bookmarks, query }).flatItems.map((row) => row.bookmark.id),
+      ids
+    );
+  }
+});

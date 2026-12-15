@@ -39,7 +39,7 @@ Because each device owns its own file, two devices never overwrite one another's
   - `workspaces` (canonical workspace metadata, deletion tombstones, bookmark coordinates/sizes, widget items & props)
   - `workspaceSettings` (shared grid density only; `activeWorkspaceId` stays local)
   - `pinnedBookmarks` (normalized URL/title/bookmarkKey without device-specific numeric Chrome `id`)
-  - `settings` (theme tint, wallpaper preset settings, language, search engine URL, link behavior, Dock visibility, favicon provider)
+  - `settings` (theme tint, wallpaper, globe starting city, language, search engine URL, link behavior, Dock visibility, new tab elements, favicon provider)
   - `translationConfig` (**includes endpoint URL, model name, custom prompt, default languages, and configured translation API key**)
   - `theme` (`light`, `dark`, `auto`)
 - **Never Synced (`LOCAL_ONLY_KEYS`)**:
@@ -55,7 +55,9 @@ Because each device owns its own file, two devices never overwrite one another's
 
 1. **Logical clocks, not wall-clock time**: User edits increment a monotonic logical counter keyed by `(counter, deviceId)` version vectors. Computer clock skew never decides winners.
 2. **Whole-workspace units**: Each workspace (`workspace:<id>`) is reconciled atomically — bookmark coordinates from two divergent layouts are never spliced together, preventing overlapping tiles. Responsive/packed viewport coordinates are derived solely at render time and never synced.
-3. **Field-level settings merge**: `settings:*` and `translationConfig:*` compare per field so changing language on Device A and hiding the Dock on Device B both survive cleanly.
+   - A cross-workspace transfer marks both changed layout revisions with `move`. A metadata-only change records its last observed layout vector in `layout`. A concurrent rename can keep its name alongside the full transferred grid. A competing layout remains recoverable in history. A later causal revision or a deletion still takes precedence.
+   - When a 4.4.1 peer normalizes an unchanged revision, the copy with a known landscape wins the tie. Update all clients before editing the same workspace on an older device.
+3. **Field-level settings merge**: `settings:*` and `translationConfig:*` compare per field so changing language on Device A and hiding the Dock on Device B both survive cleanly. The three new tab switches use independent fields (`showLogo`, `showWallpaperButton`, `showActionBar`). A missing field means visible. The `orbitCity` preference stores the starting city ID for Explore Earth. Camera angles and time offsets are transient. The `lakeLight` preference is a number from 0 to 100 or `auto`, which follows each device’s local time. Audio playback, focus sessions and uploaded image files remain local.
 4. **Placeholder Daily workspaces**: Empty default `Daily` canvases on newly installed devices are flagged `isPlaceholder: true` and excluded until edited, so connecting a fresh browser cleanly adopts existing cloud workspaces instead of adding blank duplicates.
 5. **Tombstones & deletion precedence**: Deleted workspaces retain deletion tombstones (`deletedAt`) to prevent stale offline devices from resurrecting removed workspaces. In a concurrent edit-vs-delete conflict, deletion wins and the edited layout snapshot is preserved in conflict history.
 6. **Bounded conflict history**: Discarded concurrent edits are stored in `conflicts` (deterministically capped at **`MAX_CONFLICT_HISTORY = 20`** entries across all devices so remote files and local storage never grow unbounded). Restoring any entry in **Settings → WebDAV Sync → Conflict history** writes a fresh logical revision and syncs to other devices.

@@ -513,29 +513,30 @@ const waitForFavicons = async (page) => {
     });
 };
 
-const seedGoogleFavicons = (page) =>
+const seedLocalIcons = (page) =>
   page.addInitScript(() => {
     localStorage.setItem(
       'tavre_config',
       JSON.stringify({
         schemaVersion: 3,
         theme: 'light',
-        settings: { language: 'en', faviconProvider: 'google' },
+        settings: { language: 'en' },
       })
     );
   });
 
 const browser = await chromium.launch();
 try {
-  // 1. Capture clean 1280x800 Light & Dark README screenshots with colorful favicons
+  // 1. Capture clean 1280x800 Light & Dark README screenshots with bundled icons
   const readmePage = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
   await readmePage.clock.install({ time: new Date('2026-12-01T04:28:00Z') });
-  await seedGoogleFavicons(readmePage);
+  await seedLocalIcons(readmePage);
   await readmePage.goto(url, { waitUntil: 'networkidle' });
   await readmePage.locator('.canvas-item').first().waitFor();
   const safeDemo = await readmePage.evaluate(
     () =>
-      !globalThis.chrome?.runtime?.id && document.querySelector('.canvas-item[data-item-id="demo-wc-tokyo"]') !== null
+      !globalThis.chrome?.runtime?.id &&
+      document.querySelector('.canvas-item[data-item-id="demo-item-google"]') !== null
   );
   if (!safeDemo) throw new Error('Screenshots require the isolated synthetic demo workspace.');
   await waitForFavicons(readmePage);
@@ -567,7 +568,7 @@ try {
     });
     const hdPage = await hdCtx.newPage();
     await hdPage.clock.install({ time: new Date('2026-12-01T04:28:00Z') });
-    await seedGoogleFavicons(hdPage);
+    await seedLocalIcons(hdPage);
     await hdPage.goto(url, { waitUntil: 'networkidle' });
     await hdPage.locator('.canvas-item').first().waitFor();
     await waitForFavicons(hdPage);
@@ -650,14 +651,15 @@ try {
     await hdPage.waitForTimeout(200);
     await hdPage.evaluate(() => document.activeElement?.blur());
 
-    // Slide 4 capture: Dark Liquid Glass + In-Place 2x2 Timestamp Widget at (9,0..1)
+    // Slide 4 capture: Dark Work desk with the expanded timestamp widget
     await hdPage.emulateMedia({ colorScheme: 'dark' });
     await hdPage.evaluate(() => {
       document.documentElement.className = 'dark';
       document.documentElement.setAttribute('data-theme', 'dark');
     });
     await hdPage.waitForTimeout(250);
-    for (const id of ['demo-item-canva', 'demo-item-pinterest']) {
+    await hdPage.getByRole('tab', { name: 'Work', exact: true }).click();
+    for (const id of ['demo-work-slack', 'demo-work-github']) {
       await hdPage.locator(`[data-item-id="${id}"]`).click({ button: 'right' });
       await hdPage.locator('.canvas-menu').waitFor({ state: 'visible' });
       await hdPage.locator('.canvas-menu button', { hasText: 'Remove from workspace' }).click();
@@ -715,8 +717,7 @@ try {
       buildEditorialTwoShotSlide({
         logoUrl,
         title: 'Live Tab Island & One-Click Sweep',
-        subtitle:
-          'Focus open tabs with strict Live Dots, clean duplicates cleanly, or sweep open tabs into a WebDAV-synced staging workspace.',
+        subtitle: 'Select tabs and bookmarks together. Drag them onto a workspace, or save a window to resume later.',
         callouts: ['Strict Live Presence', '1-Click Duplicate Cleanup', 'Contextual Staging Bar'],
         mainImg: dataUrl(livePopoverBuf),
         insetImg: dataUrl(stagingBarBuf),

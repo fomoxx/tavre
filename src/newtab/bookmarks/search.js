@@ -6,6 +6,7 @@ const MAX_WORKSPACE_LINK_RESULTS = 8;
 const MAX_BOOKMARK_RESULTS = 14;
 
 export const flattenBookmarkTreeWithPath = (nodes = [], parentPath = [], acc = []) => {
+  const folderPath = parentPath.join(' / ');
   for (const node of nodes || []) {
     if (node?.children) {
       const nextPath = node.title ? [...parentPath, node.title] : parentPath;
@@ -14,7 +15,7 @@ export const flattenBookmarkTreeWithPath = (nodes = [], parentPath = [], acc = [
       acc.push({
         ...node,
         folderSegments: parentPath,
-        folderPath: parentPath.join(' / '),
+        folderPath,
       });
     }
   }
@@ -28,8 +29,24 @@ export const tokenizeQuery = (query = '') =>
     .split(/\s+/)
     .filter(Boolean);
 
-const scoreInitialsMatch = (candidates = [], wordInitials = '', token = '') => {
+// Reuse the expensive transliteration across searches, including the same
+// folder path on many rows. Never persist it or retain unbounded page titles.
+const initials = new Map();
+function scoreInitialsMatch(raw, token) {
   if (!token || !/^[a-z0-9]+$/.test(token)) return 0;
+  const text = String(raw);
+  let entry = initials.get(text);
+  if (!entry) {
+    entry = {
+      words: getWordInitials(text),
+      variants: getPinyinInitialVariants(text).map((variant) => ({
+        compact: variant.replace(/\s+/g, ''),
+        segments: variant.split(' '),
+      })),
+    };
+    if (text.length <= 256 && initials.size < 8192) initials.set(text, entry);
+  }
+  const { words: wordInitials, variants } = entry;
   let best = 0;
 
   if (wordInitials) {
@@ -38,19 +55,18 @@ const scoreInitialsMatch = (candidates = [], wordInitials = '', token = '') => {
     else if (token.length >= 2 && wordInitials.includes(token)) best = Math.max(best, 40);
   }
 
-  for (const variant of candidates) {
-    const compact = variant.replace(/\s+/g, '');
+  for (const { compact, segments } of variants) {
     if (!compact) continue;
     if (compact === token) best = Math.max(best, 64);
     else if (compact.startsWith(token)) best = Math.max(best, 54);
     else if (token.length >= 2 && compact.includes(token)) best = Math.max(best, 42);
-    else if (variant.split(' ').some((segment) => segment === token || segment.startsWith(token))) {
+    else if (segments.some((segment) => segment.startsWith(token))) {
       best = Math.max(best, 46);
     }
   }
 
   return best;
-};
+}
 
 export const scoreEntry = (tokens = [], { title = '', path = '', url = '', aliases = [] } = {}) => {
   if (!tokens.length) return 0;
@@ -72,15 +88,6 @@ export const scoreEntry = (tokens = [], { title = '', path = '', url = '', alias
     )
     .filter(Boolean);
 
-  const titleVariants = normTitle ? getPinyinInitialVariants(title) : [];
-  const titleWords = normTitle ? getWordInitials(title) : '';
-  const pathVariants = normPath ? getPinyinInitialVariants(path) : [];
-  const pathWords = normPath ? getWordInitials(path) : '';
-  const aliasInitialSets = normAliases.map((alias) => ({
-    variants: getPinyinInitialVariants(alias),
-    words: getWordInitials(alias),
-  }));
-
   let total = 0;
   for (const token of tokens) {
     let tokenBest = 0;
@@ -89,7 +96,7 @@ export const scoreEntry = (tokens = [], { title = '', path = '', url = '', alias
       if (normTitle === token) tokenBest = Math.max(tokenBest, 120);
       else if (normTitle.startsWith(token)) tokenBest = Math.max(tokenBest, 96);
       else if (normTitle.includes(token)) tokenBest = Math.max(tokenBest, 74);
-      else tokenBest = Math.max(tokenBest, scoreInitialsMatch(titleVariants, titleWords, token));
+      else tokenBest = Math.max(tokenBest, scoreInitialsMatch(title, token));
     }
 
     for (let i = 0; i < normAliases.length; i += 1) {
@@ -97,15 +104,12 @@ export const scoreEntry = (tokens = [], { title = '', path = '', url = '', alias
       if (alias === token) tokenBest = Math.max(tokenBest, 92);
       else if (alias.startsWith(token)) tokenBest = Math.max(tokenBest, 76);
       else if (alias.includes(token)) tokenBest = Math.max(tokenBest, 60);
-      else {
-        const set = aliasInitialSets[i];
-        tokenBest = Math.max(tokenBest, scoreInitialsMatch(set.variants, set.words, token));
-      }
+      else tokenBest = Math.max(tokenBest, scoreInitialsMatch(alias, token));
     }
 
-    if (normPath) {
+    if (normPath && tokenBest < 48) {
       if (normPath.includes(token)) tokenBest = Math.max(tokenBest, 48);
-      else tokenBest = Math.max(tokenBest, Math.min(44, scoreInitialsMatch(pathVariants, pathWords, token)));
+      else tokenBest = Math.max(tokenBest, Math.min(44, scoreInitialsMatch(path, token)));
     }
 
     if (normUrl && normUrl.includes(token)) {

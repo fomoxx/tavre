@@ -5,6 +5,7 @@
         <div class="field-label">{{ $t('translationBaseUrl') }}</div>
         <GlassInput
           v-model:value="form.baseUrl"
+          :aria-label="$t('translationBaseUrl')"
           data-testid="translation-base-url"
           :placeholder="$t('translationBaseUrlOpenAIPlaceholder')"
           @update:value="markDirty"
@@ -20,6 +21,7 @@
           <div class="field-label">{{ $t('translationModel') }}</div>
           <GlassInput
             v-model:value="form.model"
+            :aria-label="$t('translationModel')"
             data-testid="translation-model"
             :placeholder="$t('translationModelPlaceholder')"
             @update:value="markDirty"
@@ -30,6 +32,7 @@
           <div class="field-label">{{ $t('translationApiKey') }}</div>
           <GlassInput
             v-model:value="form.apiKey"
+            :aria-label="$t('translationApiKey')"
             password
             data-testid="translation-api-key"
             :placeholder="$t('translationApiKeyOptionalHint')"
@@ -51,6 +54,7 @@
         <textarea
           ref="promptInputRef"
           v-model="form.systemPrompt"
+          :aria-label="$t('translationSystemPrompt')"
           class="glass-field prompt-input"
           rows="3"
           @input="markDirty"
@@ -73,12 +77,22 @@
       <div class="editor-row-2col">
         <div class="editor-field">
           <div class="field-label-muted">{{ $t('translationDefaultSource') }}</div>
-          <GlassSelect v-model:value="form.defaultSourceLang" :options="sourceLanguageOptions" @change="markDirty" />
+          <GlassSelect
+            v-model:value="form.defaultSourceLang"
+            :aria-label="$t('translationDefaultSource')"
+            :options="sourceLanguageOptions"
+            @change="markDirty"
+          />
         </div>
 
         <div class="editor-field">
           <div class="field-label-muted">{{ $t('translationDefaultTarget') }}</div>
-          <GlassSelect v-model:value="form.defaultTargetLang" :options="targetLanguageOptions" @change="markDirty" />
+          <GlassSelect
+            v-model:value="form.defaultTargetLang"
+            :aria-label="$t('translationDefaultTarget')"
+            :options="targetLanguageOptions"
+            @change="markDirty"
+          />
         </div>
       </div>
 
@@ -240,12 +254,12 @@ const handleTest = async () => {
 
 onMounted(async () => {
   formDirty.value = false;
-  await refreshConfig();
   unsubscribeStorage = storage.subscribe(async ({ keys }) => {
     if (keys.includes('translationConfig')) {
       await refreshConfig();
     }
   });
+  await refreshConfig();
 });
 
 onUnmounted(() => {
@@ -260,14 +274,6 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 14px;
   max-width: 100%;
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
 }
 
 .editor-card {

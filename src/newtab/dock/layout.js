@@ -1,11 +1,21 @@
 const MAX_PINNED_BOOKMARKS = 10;
-const getDockConstraints = (viewportWidth = 1440) => {
+const getDockConstraints = (
+  viewportWidth = 1440,
+  { showActionBar = true, showWallpaperButton = true, short = false } = {}
+) => {
   const compact = viewportWidth <= 820;
-  const maxWidth = Math.max(160, Math.min(Math.floor(viewportWidth * 0.9), viewportWidth - 32));
-  const baseItemSize = compact ? 52 : 60;
-  const baseGap = compact ? 10 : 14;
+  // On desktop the two ambient tool groups share the bottom edge with the Dock.
+  let gutter = 16;
+  if (showActionBar || showWallpaperButton) {
+    if (viewportWidth > 940) gutter = 200;
+    if (viewportWidth > 1100) gutter = showActionBar ? 348 : 304;
+    if (short && viewportWidth >= 520 && viewportWidth <= 940) gutter = showActionBar ? 164 : 120;
+  }
+  const maxWidth = Math.max(160, Math.min(Math.floor(viewportWidth * 0.9), viewportWidth - 2 * gutter));
+  const baseItemSize = compact ? 40 : 44;
+  const baseGap = compact ? 8 : 10;
   const basePadX = compact ? 12 : 18;
-  const basePadY = compact ? 12 : 16;
+  const basePadY = 10;
   const minItemSize = compact ? 40 : 44;
   const minGap = 8;
   const minPadX = 10;
@@ -26,8 +36,8 @@ const getDockConstraints = (viewportWidth = 1440) => {
   };
 };
 
-const getDockLayoutMetrics = (viewportWidth = 1440, pinnedCount = 0, utilityCount = 1) => {
-  const constraints = getDockConstraints(viewportWidth);
+const getDockLayoutMetrics = (viewportWidth = 1440, pinnedCount = 0, utilityCount = 1, settings) => {
+  const constraints = getDockConstraints(viewportWidth, settings);
   const totalPinnedCount = Math.max(pinnedCount, 0);
   const reservedUtilityCount = Math.max(Number(utilityCount) || 0, 1);
   const capacity = Math.floor(
@@ -53,10 +63,8 @@ const getDockLayoutMetrics = (viewportWidth = 1440, pinnedCount = 0, utilityCoun
     Math.floor((constraints.maxWidth - padX * 2 - 2 - (itemCount - 1) * gap) / itemCount)
   );
   const padY = Math.max(Math.round(constraints.basePadY * scale), constraints.minPadY);
-  const iconSize = Math.max(Math.round(itemSize * 0.65), 26);
+  const iconSize = Math.max(Math.round(itemSize * 0.92), 26);
   const fallbackFontSize = Math.max(Math.round(itemSize * 0.33), 15);
-  const itemRadius = Math.max(Math.round(itemSize * 0.3), 14);
-  const shellRadius = itemRadius + 4;
   const shellWidth = itemCount * itemSize + Math.max(itemCount - 1, 0) * gap + padX * 2 + 2;
 
   return {
@@ -72,8 +80,6 @@ const getDockLayoutMetrics = (viewportWidth = 1440, pinnedCount = 0, utilityCoun
     padY,
     iconSize,
     fallbackFontSize,
-    itemRadius,
-    shellRadius,
   };
 };
 

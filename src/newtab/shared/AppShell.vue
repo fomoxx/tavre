@@ -8,17 +8,25 @@
       @pinStatusChanged="loadPinnedBookmarks"
     />
   </div>
-  <EditBookmarkDialog ref="editDialog" @updateBookmarkTree="updateBookmarkTree" />
+  <EditBookmarkDialog ref="editDialog" />
   <SettingsDialog ref="settingsDialog" />
   <TranslationDialog ref="translationDialog" />
 </template>
 <script setup>
-import { ref, shallowRef, onMounted, onUnmounted, provide } from 'vue';
-import { createBookmarkSnapshot, flattenBookmarkTree, resolveBookmarkReference } from '../bookmarks/bookmarks.js';
+import { computed, ref, shallowRef, onMounted, onUnmounted, provide, inject } from 'vue';
+import { flattenBookmarkTreeWithPath } from '../bookmarks/search.js';
+import {
+  createBookmarkIndex,
+  createBookmarkSnapshot,
+  flattenBookmarkTree,
+  resolveBookmarkReference,
+} from '../bookmarks/bookmarks.js';
 import { storage, isDevelopment, webdavSync } from '../sync/storage.js';
+import { useDeskTime } from '../ambient/useDeskTime.js';
 import { useLiveTabs } from '../tabs/useLiveTabs.js';
 import { translate as t } from '../locales/index.js';
 import { toast } from './glassToast.js';
+import { editDemoTree, findLocation } from '../bookmarks/filing.js';
 import demo from '../bookmarks/demo.js';
 import EditBookmarkDialog from '../bookmarks/EditBookmarkDialog.vue';
 import SettingsDialog from '../settings/SettingsDialog.vue';
@@ -26,9 +34,10 @@ import TranslationDialog from './TranslationDialog.vue';
 import WorkspaceView from '../workspace/WorkspaceView.vue';
 import ContextMenu from '../bookmarks/ContextMenu.vue';
 
-const allBookmarks = ref([]),
-  pinnedBookmarks = ref([]),
-  settings = ref({ openLinksInNewTab: false, hideDock: false, searchUrl: 'https://www.google.com/search?q=' });
+const allBookmarks = shallowRef([]),
+  pinnedBookmarks = ref([]);
+const settings = inject('settings');
+provide('deskTime', useDeskTime(settings));
 const widgetManager = shallowRef(null);
 const liveTabs = useLiveTabs();
 const contextMenu = ref(null),
@@ -37,13 +46,6 @@ const contextMenu = ref(null),
   translationDialog = ref(null);
 let unsubscribe,
   disposed = false;
-
-const loadAppSettings = async () => {
-  const stored = await storage.get('settings');
-  if (!disposed && stored) {
-    settings.value = { ...settings.value, ...stored };
-  }
-};
 
 const openBookmark = (url, options = {}) => {
   if (!/^(https?|ftp):\/\//i.test(url || '')) return;
@@ -57,17 +59,38 @@ const openBookmark = (url, options = {}) => {
   }
 };
 
+const demoKey = 'tavre.demo.bookmarks';
+function demoTree() {
+  try {
+    const data = JSON.parse(localStorage.getItem(demoKey));
+    return Array.isArray(data) ? data : demo;
+  } catch {
+    return demo;
+  }
+}
+function saveDemoTree(tree) {
+  localStorage.setItem(demoKey, JSON.stringify(tree));
+  allBookmarks.value = tree;
+}
 const updateBookmarkTree = async () => {
-  const tree = isDevelopment ? demo : (await chrome.bookmarks.getTree())?.[0]?.children || [];
+  const tree = isDevelopment ? demoTree() : (await chrome.bookmarks.getTree())?.[0]?.children || [];
   if (!disposed) allBookmarks.value = tree;
 };
-const loadPinnedBookmarks = async () => {
-  const stored = await storage.get('pinnedBookmarks');
-  const bookmarks = flattenBookmarkTree(allBookmarks.value, []);
-  const pins = stored ?? (isDevelopment ? bookmarks.slice(0, 6) : []);
+// Pins, workspace items, search and the organizer share one index per browser snapshot.
+const bookmarkIndex = computed(() => createBookmarkIndex(flattenBookmarkTree(allBookmarks.value)));
+const { pinnedBookmarks: initialPins } = inject('initialDesk');
+const loadPinnedBookmarks = async () => resolvePins(await storage.get('pinnedBookmarks'));
+const resolvePins = (stored) => {
+  const pins =
+    stored ??
+    (isDevelopment
+      ? ['drive', 'figma', 'slack', 'discord', 'netflix', 'pinterest']
+          .map((name) => bookmarkIndex.value.byId.get('demo-' + name))
+          .filter(Boolean)
+      : []);
   const seen = new Set();
   pinnedBookmarks.value = (Array.isArray(pins) ? pins : [])
-    .map((pin) => createBookmarkSnapshot(resolveBookmarkReference(pin, bookmarks) || pin))
+    .map((pin) => createBookmarkSnapshot(resolveBookmarkReference(pin, bookmarkIndex.value) || pin))
     .filter((pin) => {
       const key = pin.bookmarkKey || pin.url;
       if (!pin.url || seen.has(key)) return false;
@@ -101,7 +124,7 @@ const saveStandaloneBookmark = async ({ title = '', url = '' } = {}) => {
     } else {
       nextTree.unshift(created);
     }
-    allBookmarks.value = nextTree;
+    saveDemoTree(nextTree);
   }
   toast.success(t('bookmarkSavedToast').replace('{title}', cleanTitle));
   return created;
@@ -111,8 +134,8 @@ const bookmarkChanged = async () => {
   await loadPinnedBookmarks();
 };
 onMounted(async () => {
-  await Promise.all([updateBookmarkTree(), loadAppSettings()]);
-  await loadPinnedBookmarks();
+  await updateBookmarkTree();
+  resolvePins(initialPins);
   if (disposed) return;
   window.addEventListener('click', hideMenu);
   window.addEventListener('focus', webdavSync.wake);
@@ -120,7 +143,6 @@ onMounted(async () => {
   webdavSync.wake();
   unsubscribe = storage.subscribe(({ keys }) => {
     if (keys.includes('pinnedBookmarks')) void loadPinnedBookmarks();
-    if (keys.includes('settings')) void loadAppSettings();
   });
   if (!isDevelopment)
     for (const name of ['onCreated', 'onChanged', 'onRemoved', 'onMoved', 'onImportEnded'])
@@ -137,7 +159,23 @@ onUnmounted(() => {
       chrome.bookmarks[name]?.removeListener(bookmarkChanged);
 });
 provide('allBookmarks', allBookmarks);
-provide('settings', settings);
+provide('bookmarkIndex', bookmarkIndex);
+provide(
+  'indexedBookmarks',
+  computed(() => flattenBookmarkTreeWithPath(allBookmarks.value))
+);
+provide('fileBookmark', async (id, { changes, destination, from }) => {
+  // Refuse stale moves when another tab has already filed or deleted this link.
+  const current = isDevelopment ? findLocation(demoTree(), id)?.item : (await chrome.bookmarks.get(id))[0];
+  const parent = isDevelopment ? findLocation(demoTree(), id)?.parentId : current?.parentId;
+  if (!current?.url || (from && parent !== from)) throw new Error('Bookmark changed');
+  if (isDevelopment) saveDemoTree(editDemoTree(demoTree(), id, { destination, changes }));
+  else {
+    if (changes) await chrome.bookmarks.update(id, changes);
+    if (destination && parent !== destination.parentId) await chrome.bookmarks.move(id, destination);
+    await updateBookmarkTree();
+  }
+});
 provide('openBookmark', openBookmark);
 provide('showContextMenu', (event, bookmark) => contextMenu.value?.show(event, bookmark));
 provide('hideContextMenu', hideMenu);
@@ -165,11 +203,5 @@ provide('openEditBookmark', openEdit);
   isolation: isolate;
   background: transparent;
   color: var(--text-main);
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
 }
 </style>

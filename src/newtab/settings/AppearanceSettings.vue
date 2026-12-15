@@ -1,5 +1,6 @@
 <template>
   <section class="settings-section">
+    <WorkspaceVisibility :settings="settings" @setting-changed="emit('settingChanged', $event)" />
     <div class="settings-list glass-inset">
       <div class="setting-row">
         <div class="setting-copy">
@@ -7,6 +8,7 @@
         </div>
         <GlassSelect
           v-model:value="themeMode"
+          :aria-label="$t('theme')"
           class="command-select command-select-compact"
           :options="themeOptions"
           @change="onThemeChange"
@@ -41,11 +43,11 @@
 
 <script setup>
 import { computed, getCurrentInstance, onMounted, onUnmounted, ref, watch } from 'vue';
-import { storage } from '../shared/index.js';
 import { GLASS_TINT_STEPS, applyGlassTint, normalizeGlassTint } from '../shared/glassTint.js';
 import { themeManager, ThemeMode } from '../theme.js';
 import GlassSelect from '../shared/GlassSelect.vue';
 import WallpaperSettings from './WallpaperSettings.vue';
+import WorkspaceVisibility from './WorkspaceVisibility.vue';
 
 const props = defineProps({
   settings: {
@@ -56,7 +58,7 @@ const props = defineProps({
 
 const emit = defineEmits(['settingChanged']);
 const { proxy } = getCurrentInstance();
-let unsubscribeStorage = null;
+let unsubscribeTheme = null;
 
 const themeOptions = computed(() => [
   { label: proxy.$t('themeLight'), value: ThemeMode.LIGHT },
@@ -66,32 +68,28 @@ const themeOptions = computed(() => [
 
 const themeMode = ref(ThemeMode.AUTO);
 const wallpaper = ref(props.settings?.wallpaper);
-const glassEffectLevel = ref(0);
+const effectiveTheme = ref(themeManager.getEffectiveTheme());
+const glassEffectLevel = computed(() => normalizeGlassTint(props.settings.glassTint)[effectiveTheme.value]);
 const glassEffectSteps = GLASS_TINT_STEPS.map((value) => ({
   value,
   label: String(Math.round(value * 100)),
 }));
 
 watch(
-  () => props.settings,
-  (newSettings) => {
-    wallpaper.value = newSettings?.wallpaper;
-    const normalizedTint = normalizeGlassTint(newSettings?.glassTint);
-    const effective = themeManager.getEffectiveTheme?.() === ThemeMode.DARK ? 'dark' : 'light';
-    glassEffectLevel.value = normalizedTint[effective] ?? normalizedTint.light ?? 0;
-  },
-  { immediate: true, deep: true }
+  () => props.settings.wallpaper,
+  (value) => {
+    wallpaper.value = value;
+  }
 );
 
 const selectGlassTint = (val) => {
-  glassEffectLevel.value = val;
-  const nextTint = applyGlassTint(val, { animate: false });
-  emit('settingChanged', { ...props.settings, glassTint: nextTint });
+  const nextTint = applyGlassTint(val);
+  emit('settingChanged', { glassTint: nextTint });
 };
 
 const onWallpaperChange = (value) => {
   wallpaper.value = value;
-  emit('settingChanged', { ...props.settings, wallpaper: value });
+  emit('settingChanged', { wallpaper: value });
 };
 
 const onThemeChange = async (value) => {
@@ -99,16 +97,13 @@ const onThemeChange = async (value) => {
 };
 
 onMounted(() => {
-  themeMode.value = themeManager.getMode();
-  unsubscribeStorage = storage.subscribe(({ keys }) => {
-    if (keys.includes('theme')) themeMode.value = themeManager.getMode();
+  unsubscribeTheme = themeManager.subscribe((effective) => {
+    themeMode.value = themeManager.getMode();
+    effectiveTheme.value = effective;
   });
 });
 
-onUnmounted(() => {
-  unsubscribeStorage?.();
-  unsubscribeStorage = null;
-});
+onUnmounted(() => unsubscribeTheme?.());
 </script>
 
 <style scoped lang="less">
@@ -117,18 +112,10 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 12px;
   max-width: 100%;
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
 }
 
 .settings-list {
-  border-radius: 14px;
+  border-radius: var(--glass-radius);
   overflow: hidden;
 }
 
@@ -178,7 +165,8 @@ onUnmounted(() => {
   grid-template-columns: repeat(3, minmax(48px, 1fr));
   gap: 4px;
   padding: 3px;
-  border-radius: 10px;
+  border-radius: calc(var(--glass-radius-sm) + 4px);
+  corner-shape: var(--glass-curve, round);
   background: var(--glass-field-bg);
   border: 1px solid var(--glass-control-border);
 }
@@ -186,7 +174,8 @@ onUnmounted(() => {
 .glass-tint-segment {
   height: 28px;
   padding: 0 12px;
-  border-radius: 7px;
+  border-radius: var(--glass-radius-sm);
+  corner-shape: inherit;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-sub);

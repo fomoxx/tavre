@@ -67,14 +67,6 @@
   flex-direction: column;
   gap: 14px;
   padding: 0;
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
 }
 
 .product-hero {

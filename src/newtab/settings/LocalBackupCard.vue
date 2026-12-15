@@ -56,7 +56,11 @@
             {{ includeSecrets ? $t('backupSecretsIncludedWarning') : $t('backupSecretsExcludedHint') }}
           </div>
         </div>
-        <GlassSwitch v-model:checked="includeSecrets" data-testid="backup-include-secrets-switch" />
+        <GlassSwitch
+          v-model:checked="includeSecrets"
+          :aria-label="$t('backupIncludeSecrets')"
+          data-testid="backup-include-secrets-switch"
+        />
       </div>
     </div>
   </section>
@@ -74,7 +78,6 @@ import { buildLocalBackup, mergeImportedTranslationConfig, parseLocalBackup } fr
 import { LOCAL_ONLY_KEYS, WEBDAV_SYNC_KEYS } from '../sync/policy.js';
 import packageInfo from '../../../package.json';
 
-const emit = defineEmits(['restored']);
 const { proxy } = getCurrentInstance();
 const backupInput = ref(null);
 const includeSecrets = ref(false);
@@ -114,14 +117,11 @@ const importBackup = async (event) => {
         await storage.set(key, value);
       }
     }
-    let nextTheme = null;
     if (Object.hasOwn(parsed.data, 'theme')) {
       await themeManager.setMode(parsed.data.theme);
-      nextTheme = themeManager.getMode();
     }
-    let nextSettings = null;
     if (Object.hasOwn(parsed.data, 'settings')) {
-      nextSettings = {
+      const nextSettings = {
         ...parsed.data.settings,
         faviconProvider: normalizeFaviconProvider(parsed.data.settings?.faviconProvider),
       };
@@ -133,7 +133,6 @@ const importBackup = async (event) => {
       nextSettings.glassTint = applyGlassTint(nextSettings.glassTint);
       await applyWallpaper(nextSettings.wallpaper);
     }
-    emit('restored', { settings: nextSettings, theme: nextTheme });
     proxy?.$message?.success(proxy.$t('backupImportSuccess'));
   } catch (error) {
     proxy?.$message?.error(
@@ -151,14 +150,6 @@ const importBackup = async (event) => {
   flex-direction: column;
   gap: 12px;
   max-width: 100%;
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
 }
 
 .settings-list {

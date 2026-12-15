@@ -23,9 +23,8 @@
  *   .glass-pill     capsule radius
  *   v-glass-lens    rim lens from shared/glassLens.js: the backdrop bends at the edge. Chromium
  *                   only, and only on surfaces that do not animate with transforms
- * Touch: shared/glassPointer.js lights clear surfaces under the mouse (a highlight that follows
- *   the pointer; icons inside lean toward it) and sends a ring of light from a press (dark mode).
- *   Panels stay still. --glass-spring is the easing for a press being released.
+ * Pointer: glassPointer.js places a local reflection on the front face. Only the lit face fades;
+ *   the lens, text, and hit area stay still. Icons in tiles can lean slightly with the pointer.
  * Nested parts — inside a surface, never blur. Each is a lighter layer of the same glass.
  *   .glass-chip     static: icon wells, badges
  *   .glass-control  buttons; .glass-control-primary for the one primary action
@@ -44,8 +43,7 @@
  *   --glass-accent  leading shadow on a surface (Smart Slot glow, focus ring). Not inherited.
  *   --glass-shadow  the composed surface shadow, for keyframes that add a halo on top of it.
  *   --glass-lift    0 → --glass-lift-max brightens a surface (hover, raised). Animatable.
- *   --glass-tint-light / --glass-tint-dark  the user's tint scale per theme (0–1.5, 1 = as
- *                   designed), set on :root by shared/glassTint.js.
+ *   --glass-tint-light / --glass-tint-dark  the user's tint scale per theme (0 = clear, 1 = frosted), set on :root by shared/glassTint.js.
  *
  * Readability: text-dense content goes on .glass-panel. Reduced transparency, increased contrast,
  * forced colours and browsers without backdrop-filter get solid surfaces in the same tint. Motion
@@ -62,7 +60,20 @@
   inherits: false;
 }
 
-/* Registered so surfaces glide between states and themes instead of jumping. */
+/* Only the front face of the lit control inherits these positions. Changes
+   must not invalidate the text and every icon in a crowded Dock. */
+@property --glass-px {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 50%;
+}
+@property --glass-py {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 50%;
+}
+
+/* Set blur in one step, independent of local fill transitions. */
 @property --glass-tint-scale {
   syntax: '<number>';
   inherits: true;
@@ -75,8 +86,7 @@
   initial-value: 0;
 }
 
-/* Set by shared/glassPointer.js: how lit a surface is under the mouse (fades), and where the
-   pointer sits from -1 to 1 (icons lean toward it). Inherited so an icon inside can follow. */
+/* Only icon tiles pass motion coordinates to the icon inside. */
 @property --glass-hot {
   syntax: '<number>';
   inherits: true;
@@ -95,13 +105,6 @@
   initial-value: 0;
 }
 
-/* 0 → 1 while a press ring travels out; 1 at rest, where the ring is invisible. */
-@property --glass-ripple {
-  syntax: '<number>';
-  inherits: false;
-  initial-value: 1;
-}
-
 /* ---------------------------------------------------------------- tokens */
 
 .glass-tokens-light() {
@@ -109,9 +112,9 @@
   /* Soft, non-glaring pastel atmosphere so clear glass (0) has gentle colour & grid lines to refract. */
   --app-bg: #ebeff5;
   --app-ambient:
-    radial-gradient(75vw 65vh at 76% 24%, rgba(140, 190, 238, 0.035), rgba(140, 190, 238, 0) 78%),
-    radial-gradient(70vw 60vh at 24% 28%, rgba(236, 204, 168, 0.03), rgba(236, 204, 168, 0) 76%),
-    radial-gradient(85vw 65vh at 50% 96%, rgba(156, 168, 228, 0.032), transparent 80%),
+    radial-gradient(75vw 65vh at 76% 24%, rgba(140, 190, 238, 0.2), rgba(140, 190, 238, 0) 78%),
+    radial-gradient(70vw 60vh at 24% 28%, rgba(236, 204, 168, 0.18), rgba(236, 204, 168, 0) 76%),
+    radial-gradient(85vw 65vh at 50% 96%, rgba(156, 168, 228, 0.14), transparent 80%),
     radial-gradient(95vw 75vh at 50% -18%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 76%),
     linear-gradient(180deg, #f0f3f8 0%, #e5eaf2 100%);
   --glass-tint-scale: var(--glass-tint-light, 0);
@@ -121,45 +124,43 @@
   --glass-a: 0.36;
   --glass-tile-a: 0.48;
   --glass-a-focus: 0.54;
-  --glass-filter: ~'blur(2px) saturate(calc(122% + 18% * var(--glass-tint-scale))) brightness(calc(1.01 + 0.02 * var(--glass-tint-scale)))';
+  --glass-filter: ~'blur(calc(2px + 10px * var(--glass-tint-scale))) saturate(calc(122% + 18% * var(--glass-tint-scale))) brightness(calc(1.01 + 0.02 * var(--glass-tint-scale)))';
   /* Dense glass for text: frosted and readable across all three steps (0 / 50 / 100). */
   --glass-panel-rgb: 250, 251, 254;
-  --glass-panel-a: 0.74;
-  --glass-panel-filter: ~'blur(calc(22px + 12px * var(--glass-tint-scale))) saturate(180%) brightness(1.04)';
+  --glass-panel-a: 0.82;
+  --action-ink: #2459bb;
+  --action-fill: #275dd0;
+  --paper: #ffffffb8;
+  --glass-panel-filter: ~'blur(calc(12px + 6px * var(--glass-tint-scale))) saturate(180%) brightness(1.04)';
 
-  --glass-border: ~'rgba(255, 255, 255, calc(0.52 + 0.28 * var(--glass-tint-scale)))';
-  --glass-edge:
-    ~'inset 1.5px 1.5px 1px -0.5px rgba(255, 255, 255, calc(0.88 + 0.12 * var(--glass-tint-scale)))',
-    ~'inset -1.5px -1.5px 1px -0.5px rgba(255, 255, 255, calc(0.48 + 0.24 * var(--glass-tint-scale)))',
-    0 0 0 0.5px rgba(15, 23, 42, 0.065);
-  --glass-glow:
-    ~'inset 0 14px 20px -14px rgba(255, 255, 255, calc(0.62 + 0.3 * var(--glass-tint-scale)))',
-    ~'inset 12px 0 16px -14px rgba(255, 255, 255, calc(0.4 + 0.25 * var(--glass-tint-scale)))',
-    inset 0 -10px 14px -12px rgba(15, 23, 42, 0.055);
-  --glass-light: ~'radial-gradient(140% 120% at 0% 0%, rgba(255, 255, 255, calc(0.24 + 0.22 * var(--glass-tint-scale))), rgba(255, 255, 255, 0) 56%)';
-  --glass-lift-max: 0.14;
-  --glass-spot-a: 0.55;
-  --glass-ring: 255, 255, 255;
-  --glass-ring-a: 0;
+  --glass-border: #ffffff68;
+  --glass-edge: inset 0 1px 0 #ffffffb8, inset 0 -1px 0 #ffffff7a, 0 0 0 0.5px #19274614;
+  --glass-glow: inset 0 4px 8px -5px #41527742, inset 0 -6px 10px -6px #ffffffde;
+  --glass-light: linear-gradient(158deg, #ffffff66, #ffffff17 46%, #b1c2df0b 76%, #ffffff49);
+  --glass-lift-max: 0.09;
+  --glass-sheet-light: linear-gradient(134deg, #ffffffc7, transparent 42%, #a7bad814);
+  --glass-reflection: #87a3ca;
+  --glass-sheet-edge: inset 0 1px 0 #fff, inset 0 -1px 0 #ffffffad, 0 0 0 0.5px #1f315021;
   --glass-elevation-1: 0 6px 22px -2px rgba(15, 23, 42, 0.075), 0 2px 6px rgba(15, 23, 42, 0.04);
   --glass-elevation-2: 0 10px 28px -2px rgba(15, 23, 42, 0.095), 0 3px 8px rgba(15, 23, 42, 0.05);
   --glass-elevation-3: 0 18px 48px -4px rgba(15, 23, 42, 0.15), 0 6px 14px rgba(15, 23, 42, 0.06);
 
   /* Ink: one colour in fixed steps for everything drawn on the glass. The secondary step is
      darker than Apple's 70% so 10–12px captions keep 4.5:1 over the brightest scene. */
-  --glass-ink: rgba(0, 0, 0, 0.86);
-  --glass-ink-2: rgba(60, 60, 67, 0.82);
+  --glass-ink: #1f2531;
+  --glass-ink-2: #505767;
   --glass-ink-blend: multiply;
 
   /* Nested parts are lighter layers of the glass, never a grey wash. */
-  --glass-control-bg: rgba(255, 255, 255, 0.3);
+  --glass-control-bg: #ffffff63;
   --glass-control-hover: rgba(255, 255, 255, 0.62);
   --glass-control-border: rgba(255, 255, 255, 0.55);
   --glass-control-highlight: rgba(255, 255, 255, 0.95);
   --glass-control-edge:
     inset 1px 1px 1px -0.5px rgba(255, 255, 255, 0.95), inset -1px -1px 1px -0.5px rgba(255, 255, 255, 0.5),
     0 0 0 0.5px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.06);
-  --glass-field-bg: rgba(255, 255, 255, 0.5);
+  --glass-field-bg: #ffffff80;
+  --glass-field-inset: inset 0 1px 2px #1a315414, 0 1px 0 #ffffffb3;
   --glass-field-focus-bg: rgba(255, 255, 255, 0.92);
   --glass-focus-border: rgba(255, 255, 255, 0.95);
   --glass-field-focus-shadow: inset 0 1px 0 0 #ffffff, 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 4px 14px rgba(0, 0, 0, 0.08);
@@ -168,8 +169,6 @@
   --glass-row-selected: rgba(255, 255, 255, 0.86);
   --glass-row-stroke: rgba(255, 255, 255, 0.9);
   --glass-row-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
-  --glass-pill-outline: rgba(0, 0, 0, 0.22);
-  --glass-pill-shadow: rgba(0, 0, 0, 0.1);
   --glass-highlight: rgba(255, 255, 255, 0.95);
   --glass-inset-bg: rgba(15, 23, 42, 0.034);
   --glass-inset-border: rgba(15, 23, 42, 0.11);
@@ -177,7 +176,7 @@
   --glass-switch-bg: rgba(15, 23, 42, 0.16);
   --glass-sidebar-bg: rgba(255, 255, 255, 0.3);
   --glass-separator: rgba(0, 0, 0, 0.08);
-  --glass-scrim: rgba(24, 30, 48, 0.18);
+  --glass-scrim: rgba(24, 30, 48, 0.24);
   --glass-popover-bg: rgba(250, 250, 252, 0.76);
   --glass-label-bg: rgba(250, 250, 252, 0.94);
   --glass-scrollbar: rgba(0, 0, 0, 0.22);
@@ -195,9 +194,9 @@
   /* Deep obsidian-slate with a whisper-soft twilight glow so glass refraction is visible without glare. */
   --app-bg: #10131c;
   --app-ambient:
-    radial-gradient(72vw 62vh at 74% 28%, rgba(86, 168, 240, 0.032), rgba(86, 168, 240, 0) 78%),
-    radial-gradient(66vw 58vh at 26% 28%, rgba(235, 186, 130, 0.024), rgba(235, 186, 130, 0) 76%),
-    radial-gradient(85vw 65vh at 50% 98%, rgba(108, 104, 216, 0.04), transparent 80%),
+    radial-gradient(72vw 62vh at 74% 28%, rgba(86, 168, 240, 0.14), rgba(86, 168, 240, 0) 78%),
+    radial-gradient(66vw 58vh at 26% 28%, rgba(235, 186, 130, 0.08), rgba(235, 186, 130, 0) 76%),
+    radial-gradient(85vw 65vh at 50% 98%, rgba(108, 104, 216, 0.13), transparent 80%),
     radial-gradient(95vw 75vh at 50% -18%, rgba(190, 210, 245, 0.03), rgba(190, 210, 245, 0) 76%),
     linear-gradient(180deg, #141822 0%, #0d1017 100%);
   --glass-tint-scale: var(--glass-tint-dark, 0);
@@ -207,31 +206,28 @@
   --glass-a: 0.4;
   --glass-tile-a: 0.5;
   --glass-a-focus: 0.56;
-  --glass-filter: ~'blur(2px) saturate(calc(125% + 20% * var(--glass-tint-scale))) brightness(calc(1.02 + 0.04 * var(--glass-tint-scale)))';
+  --glass-filter: ~'blur(calc(2px + 10px * var(--glass-tint-scale))) saturate(calc(125% + 20% * var(--glass-tint-scale))) brightness(calc(1.02 + 0.04 * var(--glass-tint-scale)))';
   --glass-panel-rgb: 30, 34, 46;
-  --glass-panel-a: 0.76;
-  --glass-panel-filter: ~'blur(calc(22px + 12px * var(--glass-tint-scale))) saturate(175%) brightness(0.94)';
+  --glass-panel-a: 0.84;
+  --action-ink: #94bdff;
+  --action-fill: #3567d7;
+  --paper: #ffffff0e;
+  --glass-panel-filter: ~'blur(calc(12px + 6px * var(--glass-tint-scale))) saturate(175%) brightness(0.94)';
 
-  --glass-border: ~'rgba(255, 255, 255, calc(0.14 + 0.14 * var(--glass-tint-scale)))';
-  --glass-edge:
-    ~'inset 1.5px 1.5px 1px -0.5px rgba(255, 255, 255, calc(0.34 + 0.24 * var(--glass-tint-scale)))',
-    ~'inset -1.5px -1.5px 1px -0.5px rgba(255, 255, 255, calc(0.14 + 0.14 * var(--glass-tint-scale)))',
-    0 0 0 0.5px rgba(0, 0, 0, 0.55);
-  --glass-glow:
-    ~'inset 0 14px 20px -14px rgba(255, 255, 255, calc(0.18 + 0.18 * var(--glass-tint-scale)))',
-    ~'inset 12px 0 16px -14px rgba(255, 255, 255, calc(0.12 + 0.12 * var(--glass-tint-scale)))',
-    inset 0 -10px 14px -12px rgba(0, 0, 0, 0.26);
-  --glass-light: ~'radial-gradient(140% 120% at 0% 0%, rgba(255, 255, 255, calc(0.1 + 0.12 * var(--glass-tint-scale))), rgba(255, 255, 255, 0) 56%)';
-  --glass-lift-max: 0.09;
-  --glass-spot-a: 0.15;
-  --glass-ring: 255, 255, 255;
-  --glass-ring-a: 0.24;
+  --glass-border: #ffffff29;
+  --glass-edge: inset 0 1px 0 #ffffff35, inset 0 -1px 0 #ffffff19, 0 0 0 0.5px #060b195e;
+  --glass-glow: inset 0 4px 9px -5px #0308198f, inset 0 -5px 9px -6px #c4d9ff5c;
+  --glass-light: linear-gradient(155deg, #d6e2ff22, #bfd4fa08 44%, #2937640a 70%, #c9dcff15);
+  --glass-lift-max: 0.06;
+  --glass-sheet-light: linear-gradient(135deg, #cadaff11, transparent 42%, #839dd90a);
+  --glass-reflection: #667da9;
+  --glass-sheet-edge: inset 0 1px 0 #ffffff21, inset 0 -1px 0 #ceddff11, 0 0 0 0.5px #080c1659;
   --glass-elevation-1: 0 8px 24px -2px rgba(0, 0, 0, 0.36), 0 2px 6px rgba(0, 0, 0, 0.24);
   --glass-elevation-2: 0 12px 32px -2px rgba(0, 0, 0, 0.42), 0 3px 8px rgba(0, 0, 0, 0.28);
   --glass-elevation-3: 0 20px 52px -4px rgba(0, 0, 0, 0.56), 0 6px 16px rgba(0, 0, 0, 0.36);
 
   --glass-ink: rgba(255, 255, 255, 0.94);
-  --glass-ink-2: rgba(235, 235, 245, 0.66);
+  --glass-ink-2: #bdc4d3;
   --glass-ink-blend: plus-lighter;
 
   --glass-control-bg: rgba(255, 255, 255, 0.08);
@@ -241,7 +237,8 @@
   --glass-control-edge:
     inset 1px 1px 1px -0.5px rgba(255, 255, 255, 0.3), inset -1px -1px 1px -0.5px rgba(255, 255, 255, 0.12),
     0 0 0 0.5px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.3);
-  --glass-field-bg: rgba(0, 0, 0, 0.2);
+  --glass-field-bg: #070c1836;
+  --glass-field-inset: inset 0 1px 2px #090d205c, 0 1px 0 #ffffff0f;
   --glass-field-focus-bg: rgba(255, 255, 255, 0.1);
   --glass-focus-border: rgba(255, 255, 255, 0.3);
   --glass-field-focus-shadow:
@@ -251,8 +248,6 @@
   --glass-row-selected: rgba(255, 255, 255, 0.15);
   --glass-row-stroke: rgba(255, 255, 255, 0.12);
   --glass-row-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
-  --glass-pill-outline: rgba(0, 0, 0, 0.6);
-  --glass-pill-shadow: rgba(0, 0, 0, 0.35);
   --glass-highlight: rgba(255, 255, 255, 0.24);
   --glass-inset-bg: ~'rgba(255, 255, 255, calc(0.055 + 0.045 * var(--glass-tint-scale)))';
   --glass-inset-border: ~'rgba(255, 255, 255, calc(0.12 + 0.05 * var(--glass-tint-scale)))';
@@ -281,6 +276,9 @@
   --glass-a-focus: 1;
   --glass-panel-a: 1;
   --glass-light: none;
+  --glass-field-inset: none;
+  --glass-sheet-light: none;
+  --glass-sheet-edge: 0 0 transparent;
   --glass-ink-blend: normal;
 }
 
@@ -312,11 +310,28 @@
 }
 
 .glass-geometry-tokens() {
-  --glass-radius-sm: 10px;
-  --glass-radius-tile: 14px;
+  --glass-radius-sm: 9px;
+  --glass-radius-field: 11px;
   --glass-radius: 16px;
-  --glass-radius-lg: 20px;
+  --glass-radius-tile: 18px;
+  // The 42px toolbar and 60px search field have semicircular ends.
+  --glass-radius-bar: 21px;
+  --glass-radius-dock-item: 14px;
+  --glass-radius-lg: 21px;
   --glass-radius-xl: 24px;
+  --glass-radius-search: 30px;
+  // A superellipse uses a longer stretch of each side to ease into the bend.
+  // Keep a similar visual inset when the browser can only draw circular arcs.
+  @supports (corner-shape: superellipse(1.5)) {
+    --glass-curve: superellipse(1.5);
+    --glass-radius-sm: 12px;
+    --glass-radius-field: 14px;
+    --glass-radius: 19px;
+    --glass-radius-tile: 25px;
+    --glass-radius-dock-item: 18px;
+    --glass-radius-lg: 28px;
+    --glass-radius-xl: 32px;
+  }
   --glass-dur: 180ms;
   --glass-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   /* A short spring that settles with one small overshoot, for presses being released. */
@@ -385,11 +400,6 @@
   .glass-solid-roots();
 }
 
-/* Switching themes glides to that theme's tint. shared/glassTint.js skips it on first paint. */
-:root {
-  transition: --glass-tint-scale 240ms var(--glass-ease);
-}
-
 body {
   background-color: var(--app-bg);
   background-image: var(--app-ambient);
@@ -422,6 +432,38 @@ body {
 
 /* ---------------------------------------------------------------- surfaces */
 
+/* Opt in by shape. Circular symbols, switches and pills keep their arcs. */
+:where(
+  .glass-panel:not(.glass-pill),
+  .glass-tile,
+  .glass-inset,
+  .glass-field,
+  .glass-select-option,
+  .menu-item,
+  .result-row,
+  .route-row,
+  .tab-item,
+  .drawer-entry,
+  .drawer-icon-btn,
+  .drawer-item-action,
+  .glass-button,
+  .command-btn
+) {
+  corner-shape: var(--glass-curve, round);
+}
+
+/* Split panels can move the glass independently of the controls above it. */
+.glass-chrome,
+.glass-surface,
+.glass-panel,
+.glass-panel-content,
+.glass-tile {
+  --text-main: var(--glass-ink);
+  --text-sub: var(--glass-ink-2);
+  --text-muted: var(--glass-ink-2);
+  color: var(--glass-ink);
+}
+
 .glass-chrome,
 .glass-surface,
 .glass-panel,
@@ -431,20 +473,8 @@ body {
   --_filter: var(--glass-filter);
   --_elev: var(--glass-elevation-2);
   --glass-shadow: var(--glass-accent, 0 0 #0000), var(--glass-edge), var(--glass-glow), var(--_elev);
-  --text-main: var(--glass-ink);
-  --text-sub: var(--glass-ink-2);
-  --text-muted: var(--glass-ink-2);
-  /* A soft highlight that follows the pointer, and the ring a press sends through the glass. */
-  --_spot: ~'radial-gradient(circle 130px at var(--glass-px, 50%) var(--glass-py, 0%), rgba(255, 255, 255, calc(var(--glass-spot-a) * var(--glass-hot))), rgba(255, 255, 255, 0))';
-  --_ring: ~'radial-gradient(circle at var(--glass-rx, 50%) var(--glass-ry, 50%), rgba(var(--glass-ring), 0) calc(var(--glass-ripple) * 96px - 14px), rgba(var(--glass-ring), calc((1 - var(--glass-ripple)) * var(--glass-ring-a))) calc(var(--glass-ripple) * 96px - 4px), rgba(var(--glass-ring), 0) calc(var(--glass-ripple) * 96px + 6px))';
-  color: var(--glass-ink);
-  background-color: ~'rgba(var(--_rgb), var(--_alpha))';
-  background-image:
-    var(--_ring),
-    var(--_spot),
-    ~'linear-gradient(rgba(255, 255, 255, var(--glass-lift)), rgba(255, 255, 255, var(--glass-lift)))',
-    var(--glass-light);
-  transition: --glass-hot 260ms var(--glass-ease);
+  background-color: ~'rgba(var(--_rgb), calc(var(--_alpha) + var(--glass-lift)))';
+  background-image: var(--glass-light);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   -webkit-backdrop-filter: var(--_filter);
@@ -461,51 +491,51 @@ body {
   --_alpha: ~'calc(var(--glass-tile-a) * var(--glass-tint-scale))';
 }
 
-/* Dense glass keeps half its tint even at the clearest setting, so text stays readable. It stays
-   still under the pointer, so nothing moves behind text that is being read. */
+/* Dense text always has a reading surface. Keep it still under the pointer. */
 .glass-panel {
-  --_spot: none;
-  --_ring: none;
+  --glass-shadow: var(--glass-sheet-edge), var(--_elev);
+  background-image: var(--glass-sheet-light);
   --_rgb: var(--glass-panel-rgb);
-  --_alpha: ~'calc(var(--glass-panel-a) + 0.18 * var(--glass-tint-scale))';
+  --_alpha: ~'calc(var(--glass-panel-a) + 0.14 * var(--glass-tint-scale))';
   --_filter: var(--glass-panel-filter);
   --_elev: var(--glass-elevation-3);
+}
+
+// A single filtered surface per modal. Keep the reading area calm and
+// concentrate light at the rim. The scrim never filters the viewport.
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  .glass-panel.glass-modal {
+    --_filter: blur(12px) saturate(142%);
+    --_alpha: calc(0.74 + 0.2 * var(--glass-tint-scale));
+    --glass-shadow: inset 0 1px 0 #ffffff7a, inset 0 -1px 0 #ffffff36, var(--glass-glow), var(--_elev);
+    background-image:
+      linear-gradient(
+        145deg,
+        color-mix(in srgb, var(--glass-reflection) 18%, transparent),
+        transparent 28% 78%,
+        color-mix(in srgb, var(--glass-reflection) 10%, transparent)
+      ),
+      var(--glass-sheet-light);
+  }
 }
 
 .glass-pill {
   border-radius: 999px;
 }
 
-.glass-lit {
+.glass-tile.glass-lit {
   --glass-hot: 1;
-}
-
-.glass-rippling {
-  animation: glass-ripple 620ms cubic-bezier(0.2, 0.7, 0.3, 1);
-}
-
-@keyframes glass-ripple {
-  from {
-    --glass-ripple: 0;
-  }
-  to {
-    --glass-ripple: 1;
-  }
 }
 
 /* The pointer light is the hover; keyboard focus brightens the whole surface instead. */
 .glass-hover {
   transition:
-    --glass-hot 260ms var(--glass-ease),
-    --glass-lift var(--glass-dur) var(--glass-ease),
+    background-color var(--glass-dur) var(--glass-ease),
     border-color var(--glass-dur) var(--glass-ease),
     box-shadow var(--glass-dur) var(--glass-ease);
 
   &:focus-visible {
     --glass-lift: var(--glass-lift-max);
-  }
-
-  &:focus-visible {
     outline: 2px solid var(--glass-focus-outline);
     outline-offset: 2px;
   }
@@ -518,8 +548,6 @@ body {
 
 .glass-focus {
   transition:
-    --glass-hot 260ms var(--glass-ease),
-    --glass-lift var(--glass-dur) var(--glass-ease),
     background-color var(--glass-dur) var(--glass-ease),
     border-color var(--glass-dur) var(--glass-ease),
     box-shadow var(--glass-dur) var(--glass-ease);
@@ -576,12 +604,13 @@ body {
     0 1px 3px rgba(0, 0, 0, 0.16);
 
   &:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--button-primary-bg), #ffffff 12%);
+    background-color: color-mix(in srgb, var(--button-primary-bg), #000000 8%);
     color: var(--button-primary-color);
   }
 }
 
 .glass-field {
+  box-shadow: var(--glass-field-inset);
   background-color: var(--glass-field-bg);
   border: 1px solid var(--glass-control-border);
   color: var(--text-main);
@@ -684,7 +713,7 @@ body {
   pointer-events: none;
 }
 
-:where(.glass-panel, .glass-panel *) {
+:where(.glass-panel, .glass-panel *, .glass-panel-content *) {
   scrollbar-width: thin;
   scrollbar-color: var(--glass-scrollbar) transparent;
 }
@@ -696,11 +725,6 @@ body {
 /* ---------------------------------------------------------------- motion */
 
 @media (prefers-reduced-motion: reduce) {
-  .glass-rippling {
-    animation: none;
-  }
-
-  :root,
   .glass-chrome,
   .glass-surface,
   .glass-tile,
@@ -742,5 +766,72 @@ body {
     background-image: none;
     border-color: CanvasText;
     box-shadow: none;
+  }
+}
+
+/* One polished perimeter. The bright arcs and the nearly clear stretches
+   belong to the same one-pixel band, including at fractional zoom. */
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  :is(
+    .workspace-switcher,
+    .live-tabs-trigger,
+    .workspace-toolbar .icon-btn,
+    .sync-status-trigger,
+    .search-container,
+    .dock-shell
+  ) {
+    position: relative;
+    // A single specular rim replaces the stacked upper and lower strokes.
+    --glass-border: transparent;
+    --glass-shadow: var(--glass-accent, 0 0 #0000), var(--glass-glow), var(--_elev);
+    --glass-focus-border: #ffffff20;
+
+    &::after,
+    &::before {
+      content: '';
+      position: absolute;
+      // Stay inside the padding box so the rim never adds scrollable overflow.
+      inset: 0;
+      pointer-events: none;
+      // The pseudo-elements start at the inner edge of the 1px border.
+      border-radius: var(--rim-radius, 999px);
+      corner-shape: inherit;
+    }
+
+    &::after {
+      padding: 1px;
+      background:
+        radial-gradient(65px 38px at 16px 0%, #fff, transparent),
+        radial-gradient(76px 40px at calc(100% - 16px) 100%, #ffffffd9, transparent),
+        linear-gradient(163deg, #ffffff87, #ffffff17 38%, #ffffff04 61%, #ffffff73);
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+    }
+
+    /* The movable pool of light fades as a unit. Give the upper and lower
+       edges different highlights as the pointer crosses the centre line. */
+    &::before {
+      --glass-px: inherit;
+      --glass-py: inherit;
+      z-index: -1;
+      opacity: 0;
+      background:
+        ~'radial-gradient(94px 12px at var(--glass-px) 0%, rgb(255 255 255 / calc(94% - var(--glass-py) * .74)), transparent)',
+        ~'radial-gradient(106px 14px at var(--glass-px) 100%, rgb(222 245 255 / calc(12% + var(--glass-py) * .73)), transparent)',
+        radial-gradient(114px 62px at var(--glass-px) var(--glass-py), #ffffff27, transparent);
+      @media (prefers-reduced-motion: no-preference) {
+        transition: opacity 210ms var(--glass-ease);
+      }
+    }
+    &.glass-lit::before {
+      opacity: 0.82;
+      transition-duration: 110ms;
+    }
+    &.glass-lit:active::before {
+      opacity: 1;
+      transition-duration: 60ms;
+    }
   }
 }

@@ -1,6 +1,11 @@
 import { migrateConfig, SCHEMA_VERSION } from '../workspace/migration.js';
 import { normalizeWorkspaces } from '../workspace/workspace.js';
-import { flattenBookmarkTree, resolveBookmarkReference, createBookmarkKey } from '../bookmarks/bookmarks.js';
+import {
+  createBookmarkIndex,
+  flattenBookmarkTree,
+  resolveBookmarkReference,
+  createBookmarkKey,
+} from '../bookmarks/bookmarks.js';
 import { LOCAL_ONLY_KEYS, WEBDAV_SYNC_KEYS, syncData } from './policy.js';
 import {
   PROTOCOL_VERSION,
@@ -126,13 +131,15 @@ export function createSyncService({
     return documents;
   };
   const hydrate = async (config) => {
-    const data = JSON.parse(JSON.stringify(syncData(config)));
-    const list = flattenBookmarkTree(await bookmarks(), []);
+    const data = syncData(config);
+    const incomplete = (item) => item.kind !== 'widget' && (!item.cachedUrl || !item.cachedTitle || !item.bookmarkKey);
+    if (!data.workspaces?.some((space) => space.items.some(incomplete))) return sharedData(data);
+    const index = createBookmarkIndex(flattenBookmarkTree(await bookmarks(), []));
     data.workspaces = (data.workspaces || []).map((workspace) => ({
       ...workspace,
       items: workspace.items.map((item) => {
-        if (item.kind === 'widget') return item;
-        const match = resolveBookmarkReference(item, list);
+        if (!incomplete(item)) return item;
+        const match = resolveBookmarkReference(item, index);
         return match
           ? {
               ...item,
@@ -262,11 +269,14 @@ export function createSyncService({
     getStatus: () =>
       transaction(async () => {
         const config = await load();
+        // The toolbar needs status and conflict history, never a second copy
+        // of the last remote document and all per-workspace logical clocks.
+        const { base: _base, clocks: _clocks, ...status } = config.webdavSyncState || {};
         return {
           configured: !!config.webdavConfig?.host?.trim(),
           config: { ...defaults, ...config.webdavConfig },
-          state: config.webdavSyncState || {},
-          items: Object.keys(sharedData(config)).sort(),
+          state: status,
+          items: Object.keys(syncData(config)).sort(),
         };
       }),
     testConnection: async () => {

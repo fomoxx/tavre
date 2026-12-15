@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { planTransfer } from '../src/newtab/workspace/transfer.js';
+import { mergeDeviceDocuments } from '../src/newtab/sync/protocol.js';
 import { createDav, createDevice, connect, remoteUrl, workspace } from './sync-fixtures.js';
 import { createWidgetItem } from '../src/newtab/widgets/registry.js';
 
@@ -542,4 +544,112 @@ test('manual synchronize during an in-flight auto sync upgrades lastSyncType and
   assert.equal(manualResult.dirty, false);
   assert.equal(a.config.settings.language, 'zh');
   assert.equal(document(dav).data.settings.language, 'zh');
+});
+
+test('same revision from a 4.4.1 peer cannot strip a chosen workspace stamp', async () => {
+  for (const stamp of ['bay', 'dune', 'grove', 'ice', 'moon', 'summit']) {
+    const current = {
+      data: { workspaces: [workspace('w', { stamp })] },
+      clocks: { 'workspace:w': { counter: 1, deviceId: 'A', vector: { A: 1 } } },
+    };
+    const legacy = structuredClone(current);
+    delete legacy.data.workspaces[0].stamp;
+    for (const documents of [
+      [current, legacy],
+      [legacy, current],
+    ]) {
+      const merged = mergeDeviceDocuments(documents);
+      assert.equal(merged.data.workspaces[0].stamp, stamp);
+      assert.deepEqual(merged.conflicts, []);
+    }
+    legacy.clocks['workspace:w'] = { counter: 2, deviceId: 'B', vector: { A: 1, B: 2 } };
+    assert.equal(mergeDeviceDocuments([current, legacy]).data.workspaces[0].stamp, undefined);
+  }
+});
+
+for (const renamed of ['w', 'target']) {
+  test('a concurrent rename of ' + renamed + ' cannot split a cross-workspace move', async () => {
+    const dav = createDav();
+    const initial = {
+      workspaces: [workspace(), workspace('target', { order: 1, isDefault: false, name: 'Work', items: [] })],
+    };
+    const a = createDevice(dav, 'A', initial),
+      b = createDevice(dav, 'B', initial);
+    for (const d of [a, b]) {
+      await connect(d);
+      await d.service.synchronize();
+    }
+    await a.service.synchronize();
+    const moved = planTransfer({
+      workspaces: a.config.workspaces,
+      targetId: 'target',
+      entries: [{ workspaceId: 'w', instanceId: 'link' }],
+    });
+    await a.service.set('workspaces', moved.workspaces, { base: a.config.workspaces });
+    await b.service.set(
+      'workspaces',
+      b.config.workspaces.map((w) => (w.id === renamed ? { ...w, name: 'Renamed', updatedAt: 40 } : w)),
+      { base: b.config.workspaces }
+    );
+    for (const d of [a, b, a, b]) await d.service.synchronize();
+    for (const d of [a, b]) {
+      const spaces = d.config.workspaces;
+      assert.deepEqual(
+        spaces.map((w) => w.items.map((i) => i.instanceId)),
+        [[], ['link']]
+      );
+      assert.equal(spaces.find((w) => w.id === renamed).name, 'Renamed');
+      assert.equal(d.config.webdavSyncState.dirty, false);
+    }
+    // Start a second, independent transfer from the acknowledged revision.
+    const back = planTransfer({
+      workspaces: a.config.workspaces,
+      targetId: 'w',
+      entries: [{ workspaceId: 'target', instanceId: 'link' }],
+    });
+    await a.service.set('workspaces', back.workspaces, { base: a.config.workspaces });
+    await b.service.set(
+      'workspaces',
+      b.config.workspaces.map((space) => (space.id === renamed ? { ...space, stamp: 'grove' } : space)),
+      { base: b.config.workspaces }
+    );
+    for (const d of [b, a, b, a]) await d.service.synchronize();
+    for (const d of [a, b]) {
+      assert.deepEqual(
+        d.config.workspaces.map((w) => w.items.map((item) => item.instanceId)),
+        [['link'], []]
+      );
+      assert.equal(d.config.workspaces.find((w) => w.id === renamed).stamp, 'grove');
+      assert.equal(d.config.webdavSyncState.conflicts.length, 0);
+    }
+  });
+}
+
+test('background sync skips the browser bookmark tree when workspace links are complete', async () => {
+  const dav = createDav();
+  const device = createDevice(dav, 'cache');
+  let reads = 0;
+  Object.defineProperty(device, 'bookmarks', {
+    get() {
+      reads++;
+      return [];
+    },
+  });
+  await connect(device);
+  await device.service.synchronize();
+  await device.service.synchronize();
+  assert.equal(reads, 0);
+  const status = await device.service.getStatus();
+  assert.ok(device.config.webdavSyncState.base);
+  assert.ok(!('base' in status.state));
+  assert.ok(!('clocks' in status.state));
+  const items = Array.from({ length: 40 }, (_, i) => ({
+    instanceId: 'item-' + i,
+    bookmarkId: 'id-' + i,
+    x: i % 10,
+    y: Math.floor(i / 10),
+  }));
+  await device.service.set('workspaces', [workspace('w', { items })]);
+  await device.service.synchronize();
+  assert.equal(reads, 1);
 });

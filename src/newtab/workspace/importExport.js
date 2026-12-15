@@ -1,4 +1,4 @@
-import { flattenBookmarkTree, normalizeBookmarkUrl } from '../bookmarks/bookmarks.js';
+import { flattenBookmarkTree, isWebBookmarkUrl, normalizeBookmarkUrl } from '../bookmarks/bookmarks.js';
 import { normalizeTranslationConfig } from '../translation.js';
 import { WEBDAV_SYNC_KEYS } from '../sync/policy.js';
 import {
@@ -28,31 +28,29 @@ function collectEligibleFolderBookmarks(nodes = []) {
 
   for (const bookmark of flattenBookmarkTree(nodes)) {
     const url = normalizeBookmarkUrl(bookmark?.url);
-    try {
-      const parsed = new URL(url);
-      if (!['http:', 'https:'].includes(parsed.protocol) || seen.has(url)) {
-        skippedCount += 1;
-        continue;
-      }
-      seen.add(url);
-      valid.push({ ...bookmark, url });
-    } catch {
+    if (seen.has(url) || !isWebBookmarkUrl(url)) {
       skippedCount += 1;
+      continue;
     }
+    seen.add(url);
+    valid.push({ ...bookmark, url });
   }
 
   return { valid, skippedCount };
 }
 
-export function scanReadingOrderCells({ count, maxCols = 12, maxRows = 8, isBlocked = () => false }) {
+export function scanReadingOrderCells({ count, maxCols = 12, maxRows = 10, isBlocked = () => false }) {
   const cols = Number.isFinite(maxCols) ? Math.max(1, Math.floor(maxCols)) : 12;
-  const rows = Number.isFinite(maxRows) ? Math.max(1, Math.floor(maxRows)) : Math.max(8, Math.ceil(count / cols) + 4);
+  const rows = Number.isFinite(maxRows)
+    ? Math.max(1, Math.floor(maxRows))
+    : Math.max(8, Math.ceil(count / Math.max(1, Math.floor(cols / 2))) + 4);
   const cells = [];
 
   for (let y = 0; y < rows && cells.length < count; y += 1) {
-    for (let x = 0; x < cols && cells.length < count; x += 1) {
-      if (!isBlocked({ x, y }, 'icon')) {
+    for (let x = 0; x + 2 <= cols && cells.length < count; x += 1) {
+      if (!isBlocked({ x, y }, 'wide')) {
         cells.push({ x, y });
+        x += 1; // The card also occupies the next column.
       }
     }
   }
@@ -94,7 +92,7 @@ export function buildWorkspaceFromFolder({
   existingWorkspaces = [],
   existingSettings = {},
   maxCols = 12,
-  maxRows = 8,
+  maxRows = 10,
   isBlocked = () => false,
   nameOverride = '',
 } = {}) {

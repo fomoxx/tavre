@@ -1,13 +1,22 @@
-const normalizeBookmarkUrl = (url) => {
+const parseBookmarkUrl = (url) => {
   try {
-    const u = new URL(url);
-    u.hash = '';
-    if (u.pathname.endsWith('/')) u.pathname = u.pathname.slice(0, -1);
-    return u.toString();
+    return new URL(url);
   } catch {
-    return url;
+    return null;
   }
 };
+const canonicalUrl = (parsed) => {
+  // Hash routers identify documents. Plain fragments only scroll within one.
+  if (!parsed.hash.startsWith('#/') && !parsed.hash.startsWith('#!/')) parsed.hash = '';
+  if (parsed.pathname.endsWith('/')) parsed.pathname = parsed.pathname.slice(0, -1);
+  return parsed.href;
+};
+const normalizeBookmarkUrl = (url) => {
+  const parsed = parseBookmarkUrl(url);
+  return parsed ? canonicalUrl(parsed) : url;
+};
+const isWeb = (parsed) => parsed?.protocol === 'http:' || parsed?.protocol === 'https:';
+export const isWebBookmarkUrl = (raw) => isWeb(parseBookmarkUrl(raw));
 
 const normalizeBookmarkTitle = (title = '') =>
   String(title || '')
@@ -31,20 +40,23 @@ const createBookmarkSnapshot = (bookmark = {}) => ({
 const createBookmarkIndex = (bookmarks = []) => {
   const byId = new Map();
   const byNormalizedUrl = new Map();
+  let webLinkCount = 0;
   for (const bookmark of bookmarks || []) {
     if (!bookmark) continue;
     const id = bookmark.id != null ? String(bookmark.id) : '';
     if (id && !byId.has(id)) {
       byId.set(id, bookmark);
     }
-    const normalizedUrl = normalizeBookmarkUrl(bookmark.url || '');
+    const parsed = parseBookmarkUrl(bookmark.url);
+    if (isWeb(parsed)) webLinkCount++;
+    const normalizedUrl = parsed ? canonicalUrl(parsed) : bookmark.url;
     if (normalizedUrl) {
       const list = byNormalizedUrl.get(normalizedUrl) || [];
       list.push(bookmark);
       byNormalizedUrl.set(normalizedUrl, list);
     }
   }
-  return { byId, byNormalizedUrl };
+  return { bookmarks, byId, byNormalizedUrl, webLinkCount };
 };
 
 const resolveBookmarkReference = (reference = {}, bookmarksOrIndex = []) => {

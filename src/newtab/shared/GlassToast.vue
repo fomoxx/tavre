@@ -43,14 +43,6 @@ import { toastState } from './glassToast.js';
   gap: 8px;
   padding: 8px 14px;
   border-radius: var(--glass-radius-sm, 10px);
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
   font-size: 13px;
   font-weight: 550;
   line-height: 1.4;

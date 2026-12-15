@@ -8,6 +8,7 @@
           <div class="webdav-field-label">{{ $t('webdavHost') }}</div>
           <GlassInput
             v-model:value="webdavForm.host"
+            :aria-label="$t('webdavHost')"
             class="command-input"
             :placeholder="$t('webdavHostPlaceholder')"
             @update:value="markWebdavFormDirty"
@@ -19,6 +20,7 @@
             <div class="webdav-field-label">{{ $t('webdavUsername') }}</div>
             <GlassInput
               v-model:value="webdavForm.username"
+              :aria-label="$t('webdavUsername')"
               class="command-input"
               :placeholder="$t('webdavUsernamePlaceholder')"
               @update:value="markWebdavFormDirty"
@@ -29,6 +31,7 @@
             <div class="webdav-field-label">{{ $t('webdavPassword') }}</div>
             <GlassInput
               v-model:value="webdavForm.password"
+              :aria-label="$t('webdavPassword')"
               password
               class="command-input"
               :placeholder="$t('webdavPasswordPlaceholder')"
@@ -42,7 +45,11 @@
             <div class="webdav-field-label webdav-switch-title">{{ $t('webdavAutoSync') }}</div>
             <div class="webdav-hint">{{ $t('webdavAutoSyncHint') }}</div>
           </div>
-          <GlassSwitch v-model:checked="webdavForm.autoSync" @change="markWebdavFormDirty" />
+          <GlassSwitch
+            v-model:checked="webdavForm.autoSync"
+            :aria-label="$t('webdavAutoSync')"
+            @change="markWebdavFormDirty"
+          />
         </div>
 
         <div class="webdav-actions">
@@ -307,12 +314,12 @@ const lastSyncTimeText = computed(() => formatTime(webdavStatus.value.state?.las
 const lastRemoteUpdatedText = computed(() => formatTime(webdavStatus.value.state?.lastRemoteUpdatedAt));
 
 onMounted(async () => {
-  await refreshWebdavStatus();
   unsubscribeStorage = storage.subscribe(async ({ keys }) => {
     if (keys.some((key) => ['webdavConfig', 'webdavSyncState'].includes(key))) {
       await refreshWebdavStatus();
     }
   });
+  await refreshWebdavStatus();
 });
 
 onUnmounted(() => {
@@ -327,14 +334,6 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 12px;
   max-width: 100%;
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
 }
 
 .webdav-content {

@@ -1,3 +1,9 @@
+@font-face {
+  font-family: Inter;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/inter.woff2') format('woff2');
+}
 html,
 body,
 #app {
@@ -18,7 +24,7 @@ body,
   --text-muted: #6e7179;
   --accent: #2c2c2c;
   --focus-ring: rgba(23, 61, 8, 0.16);
-  --button-primary-bg: #2f2f33;
+  --button-primary-bg: var(--action-fill, #275dd0);
   --button-primary-color: #ffffff;
   --status-ok: #1f6b3b;
   --status-error: #b42318;
@@ -35,7 +41,7 @@ body,
   --text-muted: #8e9198;
   --accent: #4a9e5f;
   --focus-ring: rgba(74, 158, 95, 0.3);
-  --button-primary-bg: #4a9e5f;
+  --button-primary-bg: var(--action-fill, #275dd0);
   --button-primary-color: #ffffff;
   --status-ok: #4caf50;
   --status-error: #ef5350;
@@ -53,14 +59,28 @@ body,
     --text-muted: #8e9198;
     --accent: #4a9e5f;
     --focus-ring: rgba(74, 158, 95, 0.3);
-    --button-primary-bg: #4a9e5f;
+    --button-primary-bg: var(--action-fill, #275dd0);
     --button-primary-color: #ffffff;
     --status-ok: #4caf50;
     --status-error: #ef5350;
   }
 }
 
+:root:lang(zh) {
+  --locale-font: 'PingFang SC', 'Microsoft YaHei';
+}
+:root:lang(ja) {
+  --locale-font: 'Hiragino Sans', 'Yu Gothic UI';
+}
+
 body {
+  font-family:
+    Inter,
+    var(--locale-font, system-ui),
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
   background: var(--app-bg);
   color: var(--text-main);
   overscroll-behavior: none;
