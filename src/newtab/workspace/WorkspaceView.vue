@@ -1,30 +1,54 @@
 <template>
-  <div
+  <main
     ref="canvasViewRef"
     class="canvas-workspace-view"
-    :class="{ 'dock-hidden': hideDock }"
+    :class="{
+      'dock-hidden': hideDock,
+      'tools-hidden': !showWallpaperButton && !showActionBar,
+      quiet,
+      'open-sky': resolvedItems.every((item) => item.y < 6),
+    }"
+    @dblclick="exploreBackground"
     @contextmenu="handleCanvasContextMenu"
     @dragover="handleWorkspaceDragOver"
     @drop="handleWorkspaceDrop"
   >
-    <div class="canvas-actions">
+    <OrbitExplorer v-if="exploring" @close="exploring = false" />
+    <Teleport to="body"><div v-if="orbital" class="orbit-dayside" aria-hidden="true"></div></Teleport>
+    <h1 v-if="appSettings.showLogo !== false" class="wordmark"><img alt="" src="/img/logo.svg" />Tavre</h1>
+    <AmbientControls
+      ref="ambient"
+      :show-wallpaper="showWallpaperButton"
+      :show-actions="showActionBar"
+      @explore="explore"
+      :quiet="quiet"
+      @quiet="toggleQuiet"
+      @appearance="settingDialogRef?.openSettingDialog('appearance')"
+    />
+    <div class="canvas-actions" :inert="quiet">
       <WorkspaceToolbar @settings="openSettings" @sync-settings="openSyncSettings" />
     </div>
 
-    <div class="workspace-switcher-shell" :class="{ 'is-live-open': liveTabsOpen }">
-      <div class="top-island-group" :class="{ 'is-live-open': liveTabsOpen }" data-testid="top-island-group">
-        <div ref="islandWorkspaceSlotRef" class="island-slot island-slot-workspaces">
+    <div class="workspace-switcher-shell" :inert="quiet">
+      <div class="top-island-group" data-testid="top-island-group">
+        <div class="island-slot island-slot-workspaces">
           <WorkspaceSwitcher
             :workspaces="visibleWorkspaces"
             :active-workspace-id="activeWorkspaceId"
             @select="selectWorkspace"
+            @reorder="reorderSpaces"
+            @peek="peekId = $event"
+            @transfer-hover="pendingTransfer = $event"
+            @transfer="organizer.transfer"
             @create="createNewWorkspace"
             @import-folder="openFolderImportDialog"
             @menu="showWorkspaceMenu"
           />
         </div>
-        <div ref="islandTabsSlotRef" class="island-slot island-slot-tabs">
+        <div class="island-slot island-slot-tabs">
           <LiveTabsPopover
+            ref="livePanel"
+            :organizer="organizer"
             :canvas-items="resolvedItems"
             @open-change="liveTabsOpen = $event"
             @sweep="handleSweepTabs"
@@ -34,21 +58,72 @@
       </div>
     </div>
 
+    <div
+      v-if="organizer.visible && !liveTabsOpen && !quiet"
+      role="status"
+      data-workspace-reserved
+      class="transfer-notice glass-panel"
+      @click.stop
+    >
+      <span>{{ organizer.notice }}</span>
+      <button
+        v-if="organizer.destination"
+        type="button"
+        class="open-transfer glass-row"
+        @click="organizer.open(organizer.destination.id)"
+      >
+        {{ $t('organizeOpen').replace('{name}', organizer.destination.name) }}
+      </button>
+      <button
+        v-if="organizer.canUndo"
+        type="button"
+        class="undo-transfer glass-row"
+        :disabled="organizer.busy"
+        @click="organizer.undo"
+      >
+        {{ $t('organizeUndo') }}
+      </button>
+      <button type="button" class="glass-row" :aria-label="$t('close')" @click="organizer.dismiss">×</button>
+    </div>
+
+    <WorkspacePeek v-if="!liveTabsOpen && !quiet" :organizer="organizer" :pending="pendingTransfer" :hover="peekId" />
     <div class="canvas-scroll">
       <WorkspaceBoard
         ref="canvasBoardRef"
+        :quiet="quiet"
         :workspace-id="activeWorkspaceId"
         :items="resolvedItems"
         :grid-density="workspaceSettings.gridDensity"
         :highlighted-item-id="highlightedItemId"
         @open="handleWorkspaceItemOpen"
         @menu="showWorkspaceItemMenu"
-        @item-move="handleItemMove"
+        @transfer="organizer.transfer"
+        @transfer-hover="pendingTransfer = $event"
+        @item-move="organizer.reposition"
         @drop="handleBoardDrop"
       >
         <template #search>
           <div class="canvas-search-zone" data-workspace-reserved @dragover.stop.prevent @drop.stop.prevent>
-            <div class="canvas-search-shell">
+            <div class="canvas-search-shell" :inert="quiet">
+              <button
+                v-if="activeWorkspace && !resolvedItems.length && !activeWorkspace.isStaging"
+                class="empty-action glass-panel glass-pill"
+                type="button"
+                @click="openLaunchpad"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M5 12h14M12 5v14" />
+                </svg>
+                {{ $t('addShortcuts') }}
+              </button>
               <BookmarkSearch
                 ref="headerRef"
                 :items="resolvedItems"
@@ -63,6 +138,7 @@
                 @focus-tab="handleFocusLiveTab"
                 @close-tab="handleCloseLiveTab"
                 @select-workspace="selectWorkspace"
+                @transfer="organizer.transfer"
                 @run-command="handleRunCommand"
               />
               <div
@@ -109,11 +185,19 @@
     </div>
 
     <div v-if="itemMenu.visible" class="canvas-menu glass-panel" :style="itemMenuStyle" @click.stop>
+      <button
+        v-if="itemMenu.item?.instanceId && !itemMenu.item.locked"
+        type="button"
+        class="glass-row"
+        @click="organize(itemMenu.item)"
+      >
+        {{ $t('organizeMove') }}
+      </button>
       <template v-if="isWidgetItem(itemMenu.item)">
         <button type="button" class="glass-row" @click="openMenuWidgetConfig">
           {{ $t('widgetConfigure') }}
         </button>
-        <button type="button" class="glass-row" @click="toggleMenuItemSize">
+        <button type="button" class="glass-row" @click="toggleWidgetSize">
           {{ itemMenu.item.size === 'large' ? $t('widgetResizeTo2x1') : $t('widgetResizeTo2x2') }}
         </button>
         <button type="button" class="glass-row" @click="removeMenuItemFromWorkspace">
@@ -155,9 +239,6 @@
         <button v-if="isTemporaryMenuItem" type="button" class="glass-row" @click="saveMenuItemToBookmarks">
           {{ $t('canvasSaveToBookmarks') }}
         </button>
-        <button v-if="itemMenu.item?.instanceId" type="button" class="glass-row" @click="toggleMenuItemSize">
-          {{ $t('canvasResizeItem') }}
-        </button>
         <button v-if="itemMenu.item?.instanceId" type="button" class="glass-row" @click="removeMenuItemFromWorkspace">
           {{ $t('canvasRemoveFromWorkspace') }}
         </button>
@@ -173,6 +254,19 @@
       :style="workspaceMenuStyle"
       @click.stop
     >
+      <div class="stamp-picker" role="group" :aria-label="$t('spaceStamp')">
+        <button
+          v-for="(stamp, i) in stamps"
+          :key="stamp"
+          type="button"
+          :aria-pressed="stamp === stampFor(workspaceMenu.workspace)"
+          :aria-label="$t('stampNames').split('|')[i]"
+          :title="$t('stampNames').split('|')[i]"
+          @click="changeStamp(stamp)"
+        >
+          <WorkspaceStamp :space="{ stamp }" />
+        </button>
+      </div>
       <button
         v-if="workspaceHasLinks(workspaceMenu.workspace)"
         type="button"
@@ -210,8 +304,9 @@
       @click.stop
     >
       <button type="button" role="menuitem" class="glass-row" @click="openLaunchpadAtCanvasMenu">
-        {{ $t('canvasAddPinnedIcon') }}
+        {{ $t('canvasAddCard') }}
       </button>
+      <button type="button" role="menuitem" class="glass-row" @click="organize()">{{ $t('organizeSpaces') }}</button>
       <button type="button" role="menuitem" class="glass-row" @click="openFolderImportFromMenu">
         {{ $t('importFolderAsWorkspace') }}
       </button>
@@ -238,7 +333,7 @@
       @import-folder="handleImportFolder"
     />
 
-    <WorkspaceDock v-if="!hideDock" @library="openLaunchpad" @menu="showBookmarkContextMenu" />
+    <WorkspaceDock v-if="!hideDock" :inert="quiet" @library="openLaunchpad" @menu="showBookmarkContextMenu" />
 
     <CommandDialog
       v-model:visible="confirmDialog.visible"
@@ -275,12 +370,17 @@
       :item="widgetConfigDialog.item"
       @save="saveWidgetConfig"
     />
-  </div>
+  </main>
 </template>
 
 <script setup>
-import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { normalizeWallpaper } from '../shared/wallpaper.js';
+import AmbientControls from '../ambient/AmbientControls.vue';
+import WorkspaceStamp from './WorkspaceStamp.vue';
+import { stamps, stampFor, nextStamp } from './stamps.js';
+import { computed, defineAsyncComponent, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useWorkspaces } from './useWorkspaces.js';
+import { useWorkspaceOrganizer } from './useWorkspaceOrganizer.js';
 import { toast as message } from '../shared/index.js';
 import CommandDialog from '../shared/CommandDialog.vue';
 import GlassButton from '../shared/GlassButton.vue';
@@ -292,6 +392,7 @@ import BookmarkSearch from '../bookmarks/BookmarkSearch.vue';
 import WorkspaceSwitcher from './WorkspaceSwitcher.vue';
 import WorkspaceToolbar from './WorkspaceToolbar.vue';
 import WorkspaceBoard from './WorkspaceBoard.vue';
+import WorkspacePeek from './WorkspacePeek.vue';
 import LiveTabsPopover from '../tabs/LiveTabsPopover.vue';
 import WidgetConfigDialog from '../widgets/WidgetConfigDialog.vue';
 import {
@@ -320,7 +421,7 @@ import {
   selectUnopenWorkspaceItems,
 } from '../tabs/liveTabs.js';
 import { originPatternForUrl, requestOriginPermission } from '../shared/permissions.js';
-import { webdavSync } from '../sync/storage.js';
+import { isDevelopment, webdavSync } from '../sync/storage.js';
 import { themeManager } from '../theme.js';
 import { resolveBookmarkReference, warmFaviconCache } from '../shared/index.js';
 import { translate as t } from '../locales/index.js';
@@ -337,74 +438,39 @@ const openEditBookmark = inject('openEditBookmark', null);
 const openTranslation = inject('openTranslationDialog', () => {});
 const canMutateBookmarks = computed(() => Boolean(globalThis.chrome?.bookmarks?.update));
 
+const showWallpaperButton = computed(() => appSettings.value.showWallpaperButton !== false);
+const showActionBar = computed(() => appSettings.value.showActionBar !== false);
+const ambient = ref(null);
+const quiet = ref(false);
+// A remote change must never strand a touch user in an empty immersive view.
+watch(showActionBar, (actions) => {
+  if (!actions) quiet.value = false;
+});
+const OrbitExplorer = defineAsyncComponent(() => import('../ambient/OrbitExplorer.vue'));
+const exploring = ref(false);
+function explore() {
+  hideAllCanvasMenus();
+  headerRef.value?.clear();
+  exploring.value = true;
+}
+function exploreBackground(event) {
+  if (
+    orbital.value &&
+    !event.defaultPrevented &&
+    event.target.matches('.board-plane,.board-space,.board-viewport,.board-items,.canvas-scroll,.canvas-workspace-view')
+  )
+    explore();
+}
+const orbital = computed(() => normalizeWallpaper(appSettings.value.wallpaper).presetId === 'orbit');
+function toggleQuiet() {
+  quiet.value = !quiet.value;
+  hideAllCanvasMenus();
+  headerRef.value?.clear();
+}
 const canvasViewRef = ref(null);
 const canvasBoardRef = ref(null);
 const headerRef = ref(null);
 const liveTabsOpen = ref(false);
-const islandWorkspaceSlotRef = ref(null);
-const islandTabsSlotRef = ref(null);
-const islandSlotLefts = new WeakMap();
-const islandFlipTimers = new WeakMap();
-let islandObserver = null;
-let islandResizeSuppress = false;
-let islandResizeTimer = null;
-
-const getIslandSlots = () => [islandWorkspaceSlotRef.value, islandTabsSlotRef.value].filter(Boolean);
-
-const syncIslandSlotLefts = () => {
-  for (const slot of getIslandSlots()) {
-    islandSlotLefts.set(slot, slot.getBoundingClientRect().left);
-  }
-};
-
-const clearIslandFlip = (slot) => {
-  clearTimeout(islandFlipTimers.get(slot));
-  islandFlipTimers.delete(slot);
-  slot.style.transition = '';
-  slot.style.transform = '';
-};
-
-const rebalanceIslandSlots = () => {
-  const slots = getIslandSlots();
-  if (!slots.length) return;
-  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-  const measurements = slots.map((slot) => ({
-    slot,
-    nextLeft: slot.getBoundingClientRect().left,
-    prevLeft: islandSlotLefts.get(slot),
-  }));
-  const moving = [];
-  for (const { slot, nextLeft, prevLeft } of measurements) {
-    islandSlotLefts.set(slot, nextLeft);
-    if (islandResizeSuppress || reduced || prevLeft == null) continue;
-    const dx = prevLeft - nextLeft;
-    if (Math.abs(dx) < 1 || Math.abs(dx) > 280) continue;
-    clearIslandFlip(slot);
-    slot.style.transition = 'none';
-    slot.style.transform = `translateX(${dx}px)`;
-    moving.push(slot);
-  }
-  if (!moving.length) return;
-  for (const slot of moving) void slot.offsetWidth;
-  for (const slot of moving) {
-    slot.style.transition = 'transform 380ms var(--glass-spring)';
-    slot.style.transform = '';
-    const onEnd = () => clearIslandFlip(slot);
-    slot.addEventListener('transitionend', onEnd, { once: true });
-    islandFlipTimers.set(slot, setTimeout(onEnd, 420));
-  }
-};
-
-const handleIslandViewportResize = () => {
-  islandResizeSuppress = true;
-  clearTimeout(islandResizeTimer);
-  for (const slot of getIslandSlots()) clearIslandFlip(slot);
-  syncIslandSlotLefts();
-  islandResizeTimer = setTimeout(() => {
-    islandResizeSuppress = false;
-    syncIslandSlotLefts();
-  }, 180);
-};
 const {
   workspaceSettings,
   workspaces,
@@ -419,7 +485,24 @@ const {
   updateWorkspace,
   updateActiveWorkspaceItems,
   selectWorkspace,
-} = useWorkspaces(allBookmarks);
+} = useWorkspaces(allBookmarks, inject('bookmarkIndex'));
+const livePanel = ref(null);
+const peekId = ref(null),
+  pendingTransfer = ref(null);
+const organizer = useWorkspaceOrganizer({
+  workspaces,
+  visibleWorkspaces,
+  activeWorkspaceId,
+  bookmarkIndex,
+  persistWorkspaces,
+  selectWorkspace,
+  create: () => createNewWorkspace(),
+});
+function organize(item) {
+  hideAllCanvasMenus();
+  headerRef.value?.clear();
+  livePanel.value?.show(item);
+}
 watch(
   resolvedItems,
   (items) => {
@@ -428,7 +511,6 @@ watch(
   },
   { immediate: true }
 );
-const suppressItemOpen = ref(false);
 const externalDraggedBookmark = ref(null);
 const highlightedItemId = ref('');
 const itemMenu = ref({ visible: false, item: null, x: 0, y: 0, flipTooltip: false });
@@ -459,6 +541,7 @@ const handleWindowClick = () => {
 };
 watch(activeWorkspaceId, () => {
   hideAllCanvasMenus();
+  if (!organizer.canUndo) organizer.dismiss();
   launchpadTargetCell.value = null;
 });
 watch(launchpadVisible, (isOpen) => {
@@ -513,7 +596,7 @@ const handleConfirmDialogCancel = () => {
 
 const addBookmarkToWorkspace = async (bookmark, cell = null, layout = {}) => {
   if (!bookmark?.url || !activeWorkspace.value) return false;
-  const targetCell = cell || { x: 0, y: 0 };
+  const targetCell = cell || { x: 5, y: 4 };
   const constraints = { ...canvasBoardRef.value?.placementConstraints(), ...layout };
   const incomingStrict = normalizeStrictTabUrl(bookmark.url);
   let added = false;
@@ -521,7 +604,7 @@ const addBookmarkToWorkspace = async (bookmark, cell = null, layout = {}) => {
     if (
       items.some((item) => {
         if (resolveBookmarkReference(item, [bookmark])) return true;
-        const resolvedUrl = resolveWorkspaceItem(item, flattenedBookmarks.value).displayUrl;
+        const resolvedUrl = resolveWorkspaceItem(item, bookmarkIndex.value).displayUrl;
         if (resolvedUrl === bookmark.url) return true;
         return Boolean(incomingStrict && normalizeStrictTabUrl(resolvedUrl) === incomingStrict);
       })
@@ -530,7 +613,7 @@ const addBookmarkToWorkspace = async (bookmark, cell = null, layout = {}) => {
     }
     const freeCell = findNearestFreeCell({
       ...targetCell,
-      size: 'icon',
+      size: 'wide',
       items,
       ...constraints,
     });
@@ -595,12 +678,11 @@ const getRecentWorkspaceBookmarks = (limit = 3) =>
 
 const createStarterItems = () =>
   getRecentWorkspaceBookmarks(3)
-    .map((bookmark, index) => createWorkspaceItemFromBookmark(bookmark, { x: index, y: 0 }))
+    .map((bookmark, index) => createWorkspaceItemFromBookmark(bookmark, { x: index * 2, y: 0 }))
     .filter(Boolean);
 
 const handleWorkspaceItemOpen = (item, event) => {
   if (isWidgetItem(item)) return;
-  if (suppressItemOpen.value) return;
   if (item.missing) {
     const sameUrlCount = item.displayUrl
       ? flattenedBookmarks.value.filter((bookmark) => bookmark?.url === item.displayUrl).length
@@ -661,7 +743,7 @@ const showBookmarkContextMenu = (bookmark, event) => {
 };
 
 const handleCanvasContextMenu = (event) => {
-  if (isEditableElement(event.target)) {
+  if (quiet.value || isEditableElement(event.target)) {
     hideAllCanvasMenus();
     return;
   }
@@ -685,6 +767,15 @@ const handleCanvasContextMenu = (event) => {
   };
 };
 
+const changeStamp = async (stamp) => {
+  const { id } = workspaceMenu.value.workspace;
+  workspaceMenu.value.visible = false;
+  try {
+    await updateWorkspace(id, (space) => ({ ...space, stamp }));
+  } catch {
+    message.error(t('organizeError'));
+  }
+};
 const showWorkspaceMenu = (workspace, event) => {
   itemMenu.value.visible = false;
   canvasMenu.value.visible = false;
@@ -692,8 +783,8 @@ const showWorkspaceMenu = (workspace, event) => {
   workspaceMenu.value = {
     visible: true,
     workspace,
-    x: Math.min(event.clientX, window.innerWidth - 250),
-    y: Math.min(event.clientY, window.innerHeight - 220),
+    x: Math.max(6, Math.min(event.clientX, window.innerWidth - 254)),
+    y: Math.max(6, Math.min(event.clientY, window.innerHeight - 252)),
   };
 };
 
@@ -824,17 +915,14 @@ const openMenuItemInBackground = () => {
   itemMenu.value.visible = false;
 };
 
-const toggleMenuItemSize = () => {
+const toggleWidgetSize = () => {
   const current = itemMenu.value.item;
   if (!current?.instanceId) return;
   updateActiveWorkspaceItems((items) =>
     items.map((item) => {
       if (item.instanceId !== current.instanceId) return item;
-      const nextSize = isWidgetItem(item)
-        ? getNextWidgetSize(item.size, item.widgetType)
-        : item.size === 'wide'
-          ? 'icon'
-          : 'wide';
+      if (!isWidgetItem(item)) return item;
+      const nextSize = getNextWidgetSize(item.size, item.widgetType);
       const freeCell = findNearestFreeCell({
         x: item.x,
         y: item.y,
@@ -887,8 +975,8 @@ const addWidgetToWorkspace = async (widgetType) => {
   let created = null;
   await updateActiveWorkspaceItems((items) => {
     const freeCell = findNearestFreeCell({
-      x: 0,
-      y: 0,
+      x: 5,
+      y: 4,
       size: definition.defaultSize,
       items,
       ...constraints,
@@ -919,35 +1007,6 @@ const copyMissingUrl = async () => {
     await navigator.clipboard.writeText(itemMenu.value.item.displayUrl);
   }
   itemMenu.value.visible = false;
-};
-
-const resetSuppressOpen = () => {
-  window.setTimeout(() => {
-    suppressItemOpen.value = false;
-  }, 120);
-};
-
-const handleItemMove = async (moving, cell, layout = {}) => {
-  suppressItemOpen.value = true;
-  await updateActiveWorkspaceItems((items) =>
-    items.map((item) => {
-      if (item.instanceId !== moving.instanceId) return item;
-      const freeCell = findNearestFreeCell({
-        ...cell,
-        size: item.size,
-        items,
-        ignoreInstanceId: item.instanceId,
-        isBlocked: layout.isBlocked,
-        maxCols: layout.maxCols || Infinity,
-        maxRows: layout.maxRows || 10000,
-      });
-      return {
-        ...item,
-        ...freeCell,
-      };
-    })
-  );
-  resetSuppressOpen();
 };
 
 const handleLaunchpadDragEnd = () => {
@@ -999,11 +1058,33 @@ const handleWorkspaceDrop = async (event) => {
   externalDraggedBookmark.value = null;
 };
 
+async function reorderSpaces(sourceId, targetId) {
+  const ordered = visibleWorkspaces.value.slice();
+  const from = ordered.findIndex((s) => s.id === sourceId);
+  const to = ordered.findIndex((s) => s.id === targetId);
+  if (from < 0 || to < 0 || from === to) return;
+  const [space] = ordered.splice(from, 1);
+  ordered.splice(to, 0, space);
+  const positions = new Map(ordered.map((s, i) => [s.id, i]));
+  const now = Date.now();
+  try {
+    await persistWorkspaces(
+      workspaces.value.map((s) => {
+        const order = positions.get(s.id);
+        if (order === undefined || s.order === order) return s;
+        return { ...s, order, updatedAt: Math.max(now, s.updatedAt + 1) };
+      })
+    );
+  } catch {
+    message.error(t('organizeError'));
+  }
+}
 const createNewWorkspace = async () => {
   const nextOrder = visibleWorkspaces.value.length;
   const workspace = createWorkspace({
     name: `Workspace ${nextOrder + 1}`,
     order: nextOrder,
+    stamp: nextStamp(visibleWorkspaces.value),
     isDefault: false,
     items: createStarterItems(),
   });
@@ -1054,12 +1135,39 @@ const isEditableElement = (target) => {
 };
 
 const handleKeyDown = async (event) => {
+  if (liveTabsOpen.value || event.isComposing || event.keyCode === 229) return;
+  if (quiet.value && !document.querySelector('.command-dialog-overlay')) {
+    if (event.key === 'Escape') ambient.value?.dismiss();
+    if (event.key === '/' && !isEditableElement(event.target)) {
+      event.preventDefault();
+      toggleQuiet();
+      await nextTick();
+      headerRef.value?.focus();
+    }
+    return;
+  }
   if (
     widgetConfigDialog.value.visible ||
     folderImportVisible.value ||
     renameDialog.value.visible ||
     confirmDialog.value.visible
   ) {
+    return;
+  }
+  if (document.querySelector('.command-dialog-overlay') || event.defaultPrevented) return;
+  if (
+    !launchpadVisible.value &&
+    (!isEditableElement(event.target) || (event.target.matches?.('.search-input') && !event.target.value)) &&
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    /^Digit[1-9]$/.test(event.code)
+  ) {
+    const space = visibleWorkspaces.value[Number(event.code.slice(-1)) - 1];
+    if (space) {
+      event.preventDefault();
+      await selectWorkspace(space.id);
+    }
     return;
   }
   if ((event.metaKey || event.ctrlKey) && event.key === 'ArrowLeft') {
@@ -1080,6 +1188,17 @@ const handleKeyDown = async (event) => {
 
   if (isEditableElement(event.target) && event.key !== 'Escape') return;
 
+  if (
+    !launchpadVisible.value &&
+    organizer.canUndo &&
+    (event.metaKey || event.ctrlKey) &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === 'z'
+  ) {
+    event.preventDefault();
+    await organizer.undo();
+    return;
+  }
   if (event.key === 'Escape') {
     if (itemMenu.value.visible) {
       itemMenu.value.visible = false;
@@ -1186,7 +1305,20 @@ const handlePinLiveTab = async (tab) => {
   }
 };
 
-const handleSweepTabs = async ({ closeTabs = true } = {}) => {
+let sweeping = false;
+const handleSweepTabs = async (options) => {
+  if (sweeping) return;
+  sweeping = true;
+  try {
+    await sweepTabs(options);
+  } catch {
+    message.error(t('organizeError'));
+  } finally {
+    sweeping = false;
+  }
+};
+
+const sweepTabs = async ({ closeTabs = true } = {}) => {
   const selection = selectSweepableTabs(liveTabs?.tabs?.value || [], {
     currentTabId: liveTabs?.currentTabId?.value,
     currentWindowId: liveTabs?.currentWindowId?.value,
@@ -1203,7 +1335,7 @@ const handleSweepTabs = async ({ closeTabs = true } = {}) => {
   )}:${pad(now.getMinutes())}`;
 
   const result = buildWorkspaceFromTabs({
-    tabs: selection.uniqueTabs,
+    selection,
     existingWorkspaces: workspaces.value,
     existingSettings: workspaceSettings.value,
     nameOverride,
@@ -1220,8 +1352,13 @@ const handleSweepTabs = async ({ closeTabs = true } = {}) => {
   await persistSettings(result.workspaceSettings);
 
   let closedCount = 0;
-  if (closeTabs && selection.allClosableTabIds.length) {
-    closedCount = (await liveTabs?.closeTabs?.(selection.allClosableTabIds)) || 0;
+  const saved = workspaces.value.find((w) => w.id === result.workspace.id && !w.deletedAt);
+  if (!saved) {
+    message.warning(t('organizeError'));
+    return;
+  }
+  if (closeTabs) {
+    closedCount = await liveTabs.closeSavedTabs(selection, saved.items);
   }
 
   if (result.truncatedCount > 0) {
@@ -1289,6 +1426,18 @@ const commandPaletteItems = computed(() => {
       aliases: ['folder', 'import', '书签夹', '导入', 'dr', 'フォルダ'],
     },
     {
+      id: 'organize',
+      label: t('organizeSpaces'),
+      hint: t('organizeHint'),
+      aliases: ['organize', 'move', 'overview', '整理', '移动', '总览', '移動'],
+    },
+    {
+      id: 'orbit',
+      label: t('exploreEarth'),
+      hint: t('orbitHint'),
+      aliases: ['orbit', 'globe', 'earth', 'world clock', '地球', '世界时间', '地球儀'],
+    },
+    {
       id: 'settings',
       label: t('cmdSettingsLabel'),
       hint: t('cmdSettingsHint'),
@@ -1350,6 +1499,8 @@ const handleRunCommand = async (commandId) => {
     openFolderImportDialog();
     return;
   }
+  if (commandId === 'organize') organize();
+  if (commandId === 'orbit') explore();
   if (commandId === 'settings') {
     openSettings();
   }
@@ -1357,15 +1508,17 @@ const handleRunCommand = async (commandId) => {
 
 const getOpenOptionsFromEvent = (event) => ({ background: !!(event?.metaKey || event?.ctrlKey) });
 
+const openOverviewLink = () => {
+  if (location.hash === '#organize') organize();
+};
+
 onMounted(async () => {
+  if (isDevelopment) {
+    openOverviewLink();
+    window.addEventListener('hashchange', openOverviewLink);
+  }
   window.addEventListener('keydown', handleKeyDown);
   window.addEventListener('click', handleWindowClick);
-  window.addEventListener('resize', handleIslandViewportResize);
-  syncIslandSlotLefts();
-  if (typeof ResizeObserver === 'function') {
-    islandObserver = new ResizeObserver(rebalanceIslandSlots);
-    for (const slot of getIslandSlots()) islandObserver.observe(slot);
-  }
   registerWidgetManager?.({
     activeWorkspaceName: computed(() => activeWorkspace.value?.name || ''),
     activeWidgets: computed(() => resolvedItems.value.filter(isWidgetItem)),
@@ -1376,13 +1529,10 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  window.removeEventListener('hashchange', openOverviewLink);
   registerWidgetManager?.(null);
   window.removeEventListener('keydown', handleKeyDown);
   window.removeEventListener('click', handleWindowClick);
-  window.removeEventListener('resize', handleIslandViewportResize);
-  islandObserver?.disconnect();
-  clearTimeout(islandResizeTimer);
-  for (const slot of getIslandSlots()) clearIslandFlip(slot);
   clearTimeout(highlightTimer);
 });
 </script>

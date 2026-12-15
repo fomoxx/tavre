@@ -1,7 +1,7 @@
 <template>
   <div>
     <div v-if="visible" class="context-menu glass-panel" :style="{ left: position.x + 'px', top: position.y + 'px' }">
-      <div v-if="canMutateBookmarks" class="menu-item glass-row" @click="handleEdit">
+      <div v-if="isBookmark && selectedBookmark.id" class="menu-item glass-row" @click="handleEdit">
         <svg
           width="16"
           height="16"
@@ -255,9 +255,11 @@ defineExpose({
   position: fixed;
   border-radius: var(--glass-radius);
   padding: 6px;
-  z-index: 1000;
+  z-index: 1300;
   min-width: 180px;
-  animation: context-reveal 0.12s ease-out;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: context-reveal 100ms var(--glass-ease);
+  }
 
   .menu-item {
     padding: 10px 12px;
@@ -267,15 +269,6 @@ defineExpose({
     display: flex;
     align-items: center;
     gap: 10px;
-    font-family:
-      Inter,
-      -apple-system,
-      BlinkMacSystemFont,
-      'Segoe UI',
-      Roboto,
-      'Helvetica Neue',
-      Arial,
-      sans-serif;
 
     &.disabled {
       color: var(--text-muted);
@@ -291,12 +284,7 @@ defineExpose({
 
 @keyframes context-reveal {
   from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+    opacity: 0.3;
   }
 }
 

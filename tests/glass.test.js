@@ -69,6 +69,28 @@ test('corners follow the CSS radius and mirror into the other three corners', ()
   assert.deepEqual(at(br, 23 - 8, 23 - 8), [256 - r, 256 - g]);
 });
 
+test('reflections follow the bend, preserve the clear center and light opposite edges differently', () => {
+  const { tl, top, bottom, tr, br } = lensSlices(24, 14);
+  const reflection = (slice, x, y) => slice.data[(y * slice.width + x) * 4 + 2];
+  assert.equal(reflection(tl, 0, 0), 0);
+  assert.equal(reflection(top, 0, 13), 0);
+  assert.ok(reflection(top, 0, 0) > reflection(bottom, 0, 13));
+  assert.ok(reflection(tl, 7, 7) > reflection(br, 16, 16));
+  assert.ok(reflection(br, 16, 16) > reflection(tr, 16, 7));
+});
+
+test('continuous corners bend along their own normal and join the same straight rim', () => {
+  const round = lensCorner(24, 12);
+  const smooth = lensSlices(24, 12, 2 ** 1.5);
+  assert.deepEqual(at(round, 5, 5), [128, 128]);
+  const [x, y] = at(smooth.tl, 5, 5);
+  assert.ok(x > 128 && x === y);
+  assert.deepEqual(at(smooth.tl, 0, 0), [128, 128]);
+  assert.deepEqual(at(smooth.tl, 23, 3), at(smooth.top, 0, 3));
+  const [side, down] = at(smooth.tl, 15, 2);
+  assert.ok(down - 128 > (side - 128) * 4);
+});
+
 test('a wider rim than radius still turns smoothly from the corner into both edges', () => {
   const corner = lensCorner(8, 20);
   assert.equal(corner.width, 20);

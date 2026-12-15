@@ -6,9 +6,10 @@ import {
   findDuplicateTabs,
   normalizeStrictTabUrl,
   selectSweepableTabs,
+  selectSavedTabIds,
   selectUnopenWorkspaceItems,
 } from '../src/newtab/tabs/liveTabs.js';
-import { normalizeWorkspaces } from '../src/newtab/workspace/workspace.js';
+import { normalizeWorkspaces, resolveWorkspaceItem } from '../src/newtab/workspace/workspace.js';
 import { createBookmarkIndex, resolveBookmarkReference } from '../src/newtab/bookmarks/bookmarks.js';
 import { content, sameContent, sharedData } from '../src/newtab/sync/protocol.js';
 
@@ -131,7 +132,7 @@ test('selectSweepableTabs and selectUnopenWorkspaceItems respect current window,
     swept.uniqueTabs.map((t) => t.strictUrl),
     ['https://vuejs.org/', 'https://github.com/fomoxx/tavre']
   );
-  assert.deepEqual(swept.allClosableTabIds, [11, 12, 13]);
+  assert.deepEqual([...swept.selectedById.keys()], [11, 12, 13]);
 
   const workspaceItems = [
     { instanceId: 'w1', kind: 'widget', widgetType: 'timestamp' },
@@ -205,5 +206,48 @@ test('createBookmarkIndex matches array resolveBookmarkReference across ID, dupl
 
   for (const probe of probes) {
     assert.deepEqual(resolveBookmarkReference(probe, index), resolveBookmarkReference(probe, bookmarks));
+  }
+});
+
+test('sweep closes only original tabs whose destinations were saved and have not changed', () => {
+  const tabs = Array.from({ length: 60 }, (_, index) => ({
+    index,
+    id: index + 1,
+    windowId: 1,
+    url: 'https://example.org/doc/' + index,
+  }));
+  tabs.push({ ...tabs[0], id: 70, index: 60 }, { ...tabs[59], id: 71, index: 61 });
+  const selection = selectSweepableTabs(tabs, { currentWindowId: 1 });
+  const result = buildWorkspaceFromTabs({ tabs: selection.uniqueTabs });
+  const current = tabs.map((t) => ({ ...t }));
+  current[1].url = 'https://example.org/doc/0';
+  current[2].pinned = true;
+  current[3].windowId = 2;
+  current[4].pendingUrl = 'https://other.test/';
+  current.push({ ...tabs[0], id: 75 });
+  assert.equal(result.sweptCount, 48);
+  assert.equal(result.truncatedCount, 12);
+  const ids = selectSavedTabIds(selection, result.workspace.items, current);
+  assert.deepEqual(ids, [1, ...Array.from({ length: 43 }, (_, i) => i + 6), 70]);
+  assert.deepEqual(selectSavedTabIds(selection, [], current), []);
+  const small = buildWorkspaceFromTabs({ tabs: selection.uniqueTabs, maxCols: 2, maxRows: 2 });
+  assert.deepEqual(selectSavedTabIds(selection, small.workspace.items, tabs), [1, 2, 70]);
+});
+
+test('saved routes never relink to a different SPA screen on Smart Resume', () => {
+  for (const hash of ['#/', '#!/']) {
+    const url = (route) => 'https://mail.example.org/' + hash + route;
+    const index = createBookmarkIndex([{ id: '9', title: 'Inbox', url: url('inbox') }]);
+    const tabs = ['draft', 'sent'].map((route, id) => ({ id, title: route, url: url(route) }));
+    const { workspace } = buildWorkspaceFromTabs({ tabs });
+    const resolved = workspace.items.map((item) =>
+      resolveWorkspaceItem({ ...item, bookmarkKey: 'https://mail.example.org/::old' }, index)
+    );
+    assert.deepEqual(
+      selectUnopenWorkspaceItems(resolved).unopenItems.map((i) => i.url),
+      tabs.map((t) => t.url)
+    );
+    assert.equal(resolveBookmarkReference({ url: url('inbox') }, index).id, '9');
+    assert.equal(resolveBookmarkReference({ url: 'https://mail.example.org/' }, index), null);
   }
 });

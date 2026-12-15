@@ -4,7 +4,7 @@
 
 **Tavre** is a spatial browser workspace for the New Tab page:
 
-- **Canvas-only architecture**: One canonical grid where bookmarks (`1×1` icon or `2×1` wide) and built-in widgets (`2×1` wide or `2×2` large) have stable coordinates.
+- **Canvas-only architecture**: One canonical grid where bookmarks (fixed `2×1` cards stored as `wide`) and built-in widgets (`2×1` wide or `2×2` large) have stable coordinates.
 - **Scale First, Pack Fallback**: Fits strictly within a single viewport height and width without vertical or horizontal scrollbars. Continuous scaling (`1.0` down to `0.8`) adapts across both width and height; below `0.8`, a temporary packed layout is derived for rendering without mutating saved coordinates.
 - **Centered Search**: Search sits in the center of the surrounding Canvas inside a measured, non-droppable reserved region.
 - **Liquid Glass UI**: A unified translucent material system (`src/newtab/style/glass.less`) with native controls (`GlassSelect`, `GlassSwitch`, `GlassSlider`, `GlassInput`, `GlassButton`, `GlassToast`), rim refraction (`v-glass-lens`), and pointer light response.
@@ -14,8 +14,8 @@
 
 - **Live Desk (`src/newtab/tabs/`)**: Uses `permissions: ["tabs"]` strictly locally for exact normalized URL (`normalizeStrictTabUrl`) Live Presence dots on Canvas/Dock/Search (focusing existing tabs instead of spawning duplicates, never colliding parent/child routes or distinct queries), an Open Tabs toolbar pill (`LiveTabsPopover.vue`) with one-click duplicate closing and Sweep into a staging workspace (`isStaging`, `sweptAt`, syncable via WebDAV without polluting Chrome bookmarks), plus Smart Resume ("Open unopened links") and workspace promotion.
 - **Unified Command Bar**: `BookmarkSearch.vue` searches live open tabs, workspaces, and bookmarks (with folder-path tokens and dependency-free `Intl.Collator` pinyin/word initial matching via `pinyin.js` & `search.js`), and supports `>` built-in commands.
-- Five curated ambient presets (Default, Fjord, Dune, Sage, Prism) support light and dark modes in **Settings → Appearance**. Local image uploads are stored in IndexedDB (`tavre-wallpapers`) with blur and dim controls; wallpapers use no remote image URLs.
-- Favicon icons default to **Default Icons** (local circular letter monograms making zero external requests). Users can optionally switch to Google Favicon or `favicon.im` in **Settings → General**.
+- **Settings → Appearance** offers Mist and Orbital dawn. The latter uses a minute-resolution sunlight mask over the pair of local exposure plates for the UI language. Only preferences sync.
+- Favicons default to **Default Icons** (bundled icons or letter monograms making zero external requests). Users can optionally switch to Google Favicon or `favicon.im` in **Settings → General**.
 - Bookmark folder → workspace import is surfaced from the top workspace switcher (`FolderImportDialog.vue`), workspace/canvas context menus, and the Bookmark Library drawer (landing banner, folder top bar, and inline folder rows). It uses the existing `bookmarks` permission, imports up to 48 items, and respects Search's reserved grid cells.
 - **Settings → Backup** provides local JSON export and import using the `WEBDAV_SYNC_KEYS` allowlist. WebDAV credentials are never exported; translation API keys are redacted by default with an explicit opt-in switch (`Include translation API keys`) to include them in plaintext when desired. WebDAV sync stores plaintext JSON on the user's server (including `translationConfig` API keys) while keeping WebDAV login credentials strictly on-device.
 - Translation uses a single user-configured OpenAI-compatible Chat Completions endpoint (`baseUrl`, `model`, optional `apiKey`, `systemPrompt`, default source/target languages) with `{{sourceLang}}` and `{{targetLang}}` prompt variables.

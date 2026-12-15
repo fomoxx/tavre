@@ -1,0 +1,20 @@
+Tavre • Offline site icons
+
+Tavre displays these marks locally so people can recognize saved websites.
+Brand names and trademarks belong to their respective owners. Their use in
+this interface does not imply affiliation or endorsement.
+
+The SVG path data for the following files matches Simple Icons 14.15.0.
+Tavre supplies colors and renders the icons against a local background.
+Airbnb, Canva, Claude, Cloudflare, Discord, GitHub, Netflix, Node.js (nodejs),
+Notion, OpenAI, Pinterest, Reddit, Spotify, TypeScript, Vite, Wikipedia, YouTube.
+
+Source and individual brand references
+https://github.com/simple-icons/simple-icons/tree/14.15.0/icons
+https://github.com/simple-icons/simple-icons/blob/14.15.0/_data/simple-icons.json
+Package license (CC0 1.0) and brand-specific notices
+https://github.com/simple-icons/simple-icons/blob/14.15.0/LICENSE.md
+https://github.com/simple-icons/simple-icons/blob/14.15.0/DISCLAIMER.md
+
+The four separate multicolor drawings depict Google Drive (drive.svg),
+Figma (figma.svg), Google (google.svg) and Slack (slack.svg).

@@ -59,11 +59,9 @@ class ThemeManager {
     this._initialized = false;
   }
 
-  async init() {
+  async init(savedTheme) {
     if (this._initialized) return;
 
-    // 加载保存的主题设置
-    const savedTheme = await storage.get(THEME_STORAGE_KEY);
     this.currentMode = savedTheme || ThemeMode.AUTO;
 
     // 应用主题

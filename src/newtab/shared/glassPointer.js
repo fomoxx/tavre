@@ -1,9 +1,5 @@
-// The glass answers the hand. One delegated listener lights the clear surface under the mouse (a
-// soft highlight that follows the pointer, and depth for the icon inside) and sends a small ring of
-// light through the glass where it is pressed. glass.less draws both from the variables set here,
-// so a new surface gets them just by using .glass-tile, .glass-chrome or .glass-surface. Dense
-// panels are left still, so nothing moves under text that is being read.
-
+// The reflection follows a single surface. Keep the changing highlight on a
+// separate paint layer; the backdrop and its displacement map stay stationary.
 export const LIT_SURFACES = '.glass-tile, .glass-chrome, .glass-surface';
 
 /** Pointer position inside a rectangle, as percentages and as -1..1 from the centre. */
@@ -13,69 +9,70 @@ export function pointerWithin(rect, x, y) {
   return { px: px * 100, py: py * 100, nx: px * 2 - 1, ny: py * 2 - 1 };
 }
 
-const setPoint = (element, prefix, point) => {
-  element.style.setProperty(`--glass-${prefix}x`, `${point.px.toFixed(1)}%`);
-  element.style.setProperty(`--glass-${prefix}y`, `${point.py.toFixed(1)}%`);
-};
-
 export function installGlassPointer(root = globalThis.document) {
   if (!root?.addEventListener) return () => {};
+  const reduced = root.defaultView?.matchMedia?.(
+    '(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)'
+  );
   let lit = null;
-  let last = null;
+  let pending = null;
+  let x, y;
   let frame = 0;
+
+  const reset = () => {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    pending = null;
+    lit?.classList.remove('glass-lit');
+    lit = null;
+  };
 
   const paint = () => {
     frame = 0;
-    if (!lit?.isConnected || !last) return;
-    const point = pointerWithin(lit.getBoundingClientRect(), last.clientX, last.clientY);
-    setPoint(lit, 'p', point);
-    lit.style.setProperty('--glass-nx', point.nx.toFixed(3));
-    lit.style.setProperty('--glass-ny', point.ny.toFixed(3));
-  };
-
-  const light = (next) => {
-    if (next === lit) return;
-    lit?.classList.remove('glass-lit');
-    lit = next;
-    lit?.classList.add('glass-lit');
+    if (!pending?.isConnected) return reset();
+    // Read once before changing any styles, even on a fast pass between buttons.
+    const point = pointerWithin(pending.getBoundingClientRect(), x, y);
+    if (pending !== lit) {
+      lit?.classList.remove('glass-lit');
+      lit = pending;
+      lit.classList.add('glass-lit');
+    }
+    if (lit.classList.contains('glass-tile')) {
+      lit.style.setProperty('--glass-nx', point.nx.toFixed(2));
+      lit.style.setProperty('--glass-ny', point.ny.toFixed(2));
+    } else {
+      lit.style.setProperty('--glass-px', point.px.toFixed(1) + '%');
+      lit.style.setProperty('--glass-py', point.py.toFixed(1) + '%');
+    }
   };
 
   const move = (event) => {
-    if (event.pointerType && event.pointerType !== 'mouse') return;
-    light(event.target?.closest?.(LIT_SURFACES) || null);
-    last = event;
-    if (lit && !frame) frame = requestAnimationFrame(paint);
-  };
-
-  const leave = (event) => {
-    if (!event.relatedTarget) light(null);
-  };
-
-  const press = (event) => {
-    if (event.button !== 0) return;
+    if (event.buttons || reduced?.matches || (event.pointerType && event.pointerType !== 'mouse')) return reset();
     const surface = event.target?.closest?.(LIT_SURFACES);
-    if (!surface) return;
-    setPoint(surface, 'r', pointerWithin(surface.getBoundingClientRect(), event.clientX, event.clientY));
-    // Restart the ring even when the same surface is pressed again.
-    surface.classList.remove('glass-rippling');
-    void surface.offsetWidth;
-    surface.classList.add('glass-rippling');
+    if (!surface) return reset();
+    if (pending === surface && x === event.clientX && y === event.clientY) return;
+    pending = surface;
+    x = event.clientX;
+    y = event.clientY;
+    if (!frame) frame = requestAnimationFrame(paint);
+  };
+  const leave = (event) => {
+    if (!event.relatedTarget || (pending && !pending.contains(event.relatedTarget))) reset();
   };
 
-  const settle = (event) => {
-    if (event.animationName === 'glass-ripple') event.target.classList.remove('glass-rippling');
-  };
-
+  reduced?.addEventListener('change', reset);
+  root.defaultView?.addEventListener('blur', reset);
   root.addEventListener('pointermove', move, { passive: true });
   root.addEventListener('pointerout', leave, { passive: true });
-  root.addEventListener('pointerdown', press, { passive: true });
-  root.addEventListener('animationend', settle);
+  root.addEventListener('pointercancel', reset);
+  root.addEventListener('dragstart', reset);
   return () => {
-    cancelAnimationFrame(frame);
-    light(null);
+    reset();
+    reduced?.removeEventListener('change', reset);
+    root.defaultView?.removeEventListener('blur', reset);
     root.removeEventListener('pointermove', move);
     root.removeEventListener('pointerout', leave);
-    root.removeEventListener('pointerdown', press);
-    root.removeEventListener('animationend', settle);
+    root.removeEventListener('pointercancel', reset);
+    root.removeEventListener('dragstart', reset);
   };
 }

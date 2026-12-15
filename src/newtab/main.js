@@ -1,4 +1,4 @@
-import { createApp } from 'vue';
+import { createApp, shallowRef } from 'vue';
 import App from './NewTab.vue';
 
 import {
@@ -9,7 +9,8 @@ import {
   toast,
   warmFaviconCache,
 } from './shared/index.js';
-import { normalizeWorkspaceSettings, normalizeWorkspaces, resolveActiveWorkspaceId } from './workspace/workspace.js';
+import { resolveActiveWorkspaceId } from './workspace/workspace.js';
+import { DEFAULT_FAVICON_PROVIDER } from './shared/favicon.js';
 import { themeManager } from './theme.js';
 import { glassLens } from './shared/glassLens.js';
 import { applyGlassTint } from './shared/glassTint.js';
@@ -17,6 +18,7 @@ import { installGlassPointer } from './shared/glassPointer.js';
 
 import './style/base.css';
 import './style/glass.less';
+import './style/landscape.less';
 
 import { LANG_STORAGE_KEY, setTranslateLang, translate } from './locales/index.js';
 
@@ -24,10 +26,9 @@ const app = createApp(App);
 
 async function warmStartupFavicons(provider, { workspaces, workspaceSettings, pinnedBookmarks }) {
   try {
-    const normalizedSettings = normalizeWorkspaceSettings(workspaceSettings);
-    const normalizedWorkspaces = normalizeWorkspaces(workspaces);
-    const activeId = resolveActiveWorkspaceId(normalizedSettings, normalizedWorkspaces);
-    const active = normalizedWorkspaces.find((workspace) => workspace.id === activeId);
+    if (provider === DEFAULT_FAVICON_PROVIDER) return;
+    const activeId = resolveActiveWorkspaceId(workspaceSettings, workspaces);
+    const active = workspaces.find((workspace) => workspace.id === activeId);
     const urls = [
       ...(active?.items || []).map((item) => item?.cachedUrl).filter(Boolean),
       ...(Array.isArray(pinnedBookmarks) ? pinnedBookmarks : []).map((pin) => pin?.url).filter(Boolean),
@@ -41,13 +42,22 @@ async function warmStartupFavicons(provider, { workspaces, workspaceSettings, pi
 
 async function initializeApp() {
   const savedLang = localStorage.getItem(LANG_STORAGE_KEY);
-  const { settings, workspaces, workspaceSettings, pinnedBookmarks } = await storage.getMany([
+  const { settings, theme, workspaces, workspaceSettings, pinnedBookmarks } = await storage.getMany([
+    'theme',
     'settings',
     'workspaces',
     'workspaceSettings',
     'pinnedBookmarks',
   ]);
-  const lang = settings?.language || savedLang || 'en';
+  // Use the same snapshot for first paint and for updates from other tabs or WebDAV.
+  const preferences = shallowRef(settings || {});
+  app.provide('settings', preferences);
+  // Storage has already normalized this snapshot. Mount the desk from it
+  // without serializing the entire profile again for each component.
+  const initialDesk = { workspaces, workspaceSettings, pinnedBookmarks };
+  app.provide('initialDesk', initialDesk);
+  const browserLang = navigator.language.split('-')[0];
+  const lang = settings?.language || savedLang || (['zh', 'ja'].includes(browserLang) ? browserLang : 'en');
   setTranslateLang(lang);
   app.config.globalProperties.$t = translate;
 
@@ -56,19 +66,24 @@ async function initializeApp() {
 
   // Initialize theme and pre-warm cached workspace/dock icons before first paint
   await Promise.all([
-    themeManager.init(),
+    themeManager.init(theme),
     warmStartupFavicons(faviconProvider, { workspaces, workspaceSettings, pinnedBookmarks }),
   ]);
-  applyGlassTint(settings?.glassTint, { animate: false });
+  applyGlassTint(settings?.glassTint);
   void applyWallpaper(settings?.wallpaper);
   storage.subscribe(({ keys }) => {
     if (keys.includes('settings')) {
       void storage.get('settings').then((next) => {
+        const previous = preferences.value;
+        preferences.value = next || {};
         if (next?.language) {
           setTranslateLang(next.language);
         }
         applyGlassTint(next?.glassTint);
-        void applyWallpaper(next?.wallpaper);
+        // Changing a switch must not decode the current local photo again.
+        if (JSON.stringify(previous.wallpaper) !== JSON.stringify(next?.wallpaper)) {
+          void applyWallpaper(next?.wallpaper);
+        }
         setFaviconProvider(next?.faviconProvider);
       });
     }
@@ -78,6 +93,8 @@ async function initializeApp() {
   installGlassPointer();
   app.config.globalProperties.$message = toast;
   app.mount('#app');
+  // Do not retain a second copy of the initial data after the first mount.
+  for (const key of Object.keys(initialDesk)) delete initialDesk[key];
 }
 
 initializeApp();

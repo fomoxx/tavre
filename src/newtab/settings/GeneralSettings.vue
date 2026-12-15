@@ -7,6 +7,7 @@
         </div>
         <GlassSelect
           v-model:value="localSettings.language"
+          :aria-label="$t('language')"
           class="command-select command-select-compact"
           :options="languageOptions"
           @change="onLanguageChange"
@@ -105,6 +106,7 @@
         </div>
         <GlassInput
           v-model:value="localSettings.searchUrl"
+          :aria-label="$t('searchEngine')"
           class="command-input"
           placeholder="https://www.google.com/search?q="
           @change="onSearchUrlChange"
@@ -115,7 +117,11 @@
         <div class="setting-copy">
           <div class="setting-label">{{ $t('openLinksInNewTab') }}</div>
         </div>
-        <GlassSwitch v-model:checked="localSettings.openLinksInNewTab" @change="onOpenLinksInNewTabChange" />
+        <GlassSwitch
+          v-model:checked="localSettings.openLinksInNewTab"
+          :aria-label="$t('openLinksInNewTab')"
+          @change="onOpenLinksInNewTabChange"
+        />
       </div>
 
       <div class="setting-row setting-row-switch">
@@ -123,7 +129,7 @@
           <div class="setting-label">{{ $t('hideDock') }}</div>
           <div class="setting-hint">{{ $t('hideDockHint') }}</div>
         </div>
-        <GlassSwitch v-model:checked="localSettings.hideDock" @change="onHideDockChange" />
+        <GlassSwitch v-model:checked="localSettings.hideDock" :aria-label="$t('hideDock')" @change="onHideDockChange" />
       </div>
     </div>
   </section>
@@ -131,7 +137,7 @@
 
 <script setup>
 import { computed, getCurrentInstance, ref, watch } from 'vue';
-import { getTranslateLang, LANG_STORAGE_KEY, setTranslateLang } from '../locales/index.js';
+import { getTranslateLang } from '../locales/index.js';
 import {
   DEFAULT_FAVICON_PROVIDER,
   FAVICON_PROVIDERS,
@@ -196,10 +202,7 @@ const updateSettings = () => {
 
 const onLanguageChange = (event) => {
   localSettings.value.language = event;
-  setTranslateLang(event);
   updateSettings();
-  localStorage.setItem(LANG_STORAGE_KEY, event);
-  location.reload();
 };
 
 const onSearchUrlChange = () => updateSettings();
@@ -230,18 +233,10 @@ const handleClearFaviconCache = async () => {
   flex-direction: column;
   gap: 12px;
   max-width: 100%;
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
 }
 
 .settings-list {
-  border-radius: 14px;
+  border-radius: var(--glass-radius);
   overflow: hidden;
 }
 

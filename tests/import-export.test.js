@@ -106,9 +106,9 @@ test('folder import places bookmarks in reading order and disambiguates duplicat
     result.workspace.items.map((item) => [item.x, item.y]),
     [
       [2, 0],
-      [3, 0],
       [0, 1],
-      [1, 1],
+      [2, 1],
+      [0, 2],
     ]
   );
 });

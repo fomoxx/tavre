@@ -22,16 +22,11 @@ export function normalizeGlassTint(value) {
   return { light: clampTint(value?.light), dark: clampTint(value?.dark) };
 }
 
-/** Sets the per-theme scale on :root. On first paint there is nothing to glide from. */
-export function applyGlassTint(value, { root = globalThis.document?.documentElement, animate = true } = {}) {
+/** Set the blur strength once. Surfaces ease their own fill, never the whole filter graph. */
+export function applyGlassTint(value, { root = globalThis.document?.documentElement } = {}) {
   if (!root) return normalizeGlassTint(value);
   const tint = normalizeGlassTint(value);
-  if (!animate) root.style.transition = 'none';
   root.style.setProperty('--glass-tint-light', String(tint.light));
   root.style.setProperty('--glass-tint-dark', String(tint.dark));
-  if (!animate) {
-    void getComputedStyle(root).getPropertyValue('--glass-tint-scale');
-    root.style.removeProperty('transition');
-  }
   return tint;
 }

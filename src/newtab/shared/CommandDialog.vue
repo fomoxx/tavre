@@ -5,10 +5,18 @@
     :style="{ zIndex: Number(zIndex) }"
     @click.self="onOverlayClick"
   >
-    <div class="command-dialog glass-panel">
+    <div
+      ref="dialog"
+      v-glass-lens
+      class="command-dialog glass-panel glass-modal"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="title"
+      tabindex="-1"
+    >
       <div class="dialog-header">
         <div class="dialog-title">{{ title }}</div>
-        <button class="close-btn glass-control" @click="onCancel">
+        <button class="close-btn glass-control" :aria-label="$t('close')" @click="onCancel">
           <svg
             width="20"
             height="20"
@@ -44,7 +52,8 @@ const openDialogStack = [];
 </script>
 
 <script setup>
-import { onMounted, onBeforeUnmount, watch } from 'vue';
+import { onMounted, onBeforeUnmount, watch, ref, nextTick } from 'vue';
+import { captureDialogFocus } from './dialogFocus.js';
 
 const props = defineProps({
   visible: {
@@ -75,6 +84,7 @@ const props = defineProps({
     type: Number,
     default: 1000,
   },
+  autoClose: { type: Boolean, default: true },
   closeOnOverlay: {
     type: Boolean,
     default: true,
@@ -82,6 +92,8 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['update:visible', 'confirm', 'cancel']);
+const dialog = ref(null);
+let restoreFocus;
 const dialogId = Symbol('command-dialog');
 
 const pushDialog = () => {
@@ -96,15 +108,24 @@ const popDialog = () => {
 watch(
   () => props.visible,
   (isOpen) => {
-    if (isOpen) pushDialog();
-    else popDialog();
+    if (isOpen) {
+      restoreFocus = captureDialogFocus();
+      pushDialog();
+      nextTick(() => {
+        if (dialog.value && !dialog.value.contains(document.activeElement)) dialog.value.focus({ preventScroll: true });
+      });
+    } else {
+      popDialog();
+      restoreFocus?.();
+      restoreFocus = null;
+    }
   },
   { immediate: true }
 );
 
 const onConfirm = () => {
   emit('confirm');
-  emit('update:visible', false);
+  if (props.autoClose) emit('update:visible', false);
 };
 
 const onCancel = () => {
@@ -119,10 +140,26 @@ const onOverlayClick = () => {
 
 const handleKeydown = (e) => {
   if (!props.visible || openDialogStack[openDialogStack.length - 1] !== dialogId) return;
-  if (e.isComposing || e.keyCode === 229) return;
+  if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+  if (e.key === 'Tab' && dialog.value && !document.querySelector('.glass-select-dropdown')) {
+    const controls = [
+      ...dialog.value.querySelectorAll('a[href],button:enabled,input:enabled,textarea:enabled,[tabindex="0"]'),
+    ].filter((el) => el.getClientRects().length);
+    const index = controls.indexOf(document.activeElement);
+    if (controls.length && (index === -1 || index === (e.shiftKey ? 0 : controls.length - 1))) {
+      e.preventDefault();
+      controls.at(e.shiftKey ? -1 : 0).focus();
+    }
+    return;
+  }
   if (e.key === 'Escape') {
     onCancel();
-  } else if (props.showFooter && e.key === 'Enter' && !e.shiftKey) {
+  } else if (
+    props.showFooter &&
+    e.key === 'Enter' &&
+    !e.shiftKey &&
+    !e.target.closest('button, textarea, [role=combobox]')
+  ) {
     e.preventDefault();
     onConfirm();
   }
@@ -148,8 +185,7 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: center;
   align-items: center;
-  /* No blur here: a blurring scrim would become the dialog's backdrop root and flatten its glass. */
-  animation: fadeIn 0.15s ease-out;
+  animation: fadeIn 110ms var(--glass-ease);
 }
 
 @keyframes fadeIn {
@@ -168,31 +204,10 @@ onBeforeUnmount(() => {
   width: min(92vw, 720px);
   max-width: 560px;
   max-height: min(86vh, 920px);
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    Roboto,
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
   color: var(--text-main);
   overflow: hidden;
-  animation: slideUp 0.16s ease;
+  outline: none;
 }
-
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateY(20px) scale(0.95);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 .dialog-header {
   flex: 0 0 auto;
   display: flex;
@@ -268,17 +283,8 @@ onBeforeUnmount(() => {
   .command-btn {
     height: 32px;
     padding: 0 16px;
-    border-radius: 999px;
+    border-radius: var(--glass-radius-field);
     font-size: 12px;
-    font-family:
-      Inter,
-      -apple-system,
-      BlinkMacSystemFont,
-      'Segoe UI',
-      Roboto,
-      'Helvetica Neue',
-      Arial,
-      sans-serif;
     font-weight: 600;
 
     &:active {

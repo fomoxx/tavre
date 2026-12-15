@@ -25,10 +25,6 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-sub);
-  transition:
-    transform 0.18s ease,
-    color 0.16s ease;
 
   svg {
     width: 78%;

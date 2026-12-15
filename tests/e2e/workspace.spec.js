@@ -24,19 +24,22 @@ const items = [
   },
 ];
 
-async function seed(page) {
-  await page.addInitScript((items) => {
-    if (!localStorage.getItem('tavre_config'))
-      localStorage.setItem(
-        'tavre_config',
-        JSON.stringify({
-          schemaVersion: 3,
-          workspaceSettings: { activeWorkspaceId: 'w' },
-          workspaces: [{ id: 'w', name: 'Development', items, updatedAt: 10 }],
-          settings: { language: 'en' },
-        })
-      );
-  }, items);
+async function seed(page, settings = {}) {
+  await page.addInitScript(
+    ({ items, settings }) => {
+      if (!localStorage.getItem('tavre_config'))
+        localStorage.setItem(
+          'tavre_config',
+          JSON.stringify({
+            schemaVersion: 3,
+            workspaceSettings: { activeWorkspaceId: 'w' },
+            workspaces: [{ id: 'w', name: 'Development', items, updatedAt: 10 }],
+            settings: { language: 'en', ...settings },
+          })
+        );
+    },
+    { items, settings }
+  );
   await page.route(/^https:\/\/(?:www\.google\.com\/s2\/|(?:[^/]+\.)?favicon\.im\/)/, (route) => route.abort());
   await page.goto('/newtab.html');
   await expect(page.locator('.canvas-item')).toHaveCount(2);
@@ -50,8 +53,13 @@ const coords = (page) =>
 test('dev mode with empty localStorage seeds curated mock workspaces, folders, and widgets', async ({ page }) => {
   await page.route(/^https:\/\/(?:www\.google\.com\/s2\/|(?:[^/]+\.)?favicon\.im\/)/, (route) => route.abort());
   await page.goto('/newtab.html');
-  await expect(page.locator('.workspace-dot')).toHaveCount(2);
-  await expect(page.locator('.canvas-item')).toHaveCount(20);
+  await expect(page.locator('.workspace-dot')).toHaveCount(3);
+  await expect(page.locator('.canvas-item')).toHaveCount(6);
+  await expect(page.locator('.canvas-item .bundled-mark')).toHaveCount(6);
+  await page.getByRole('tab', { name: 'Travel' }).click();
+  await expect(page.locator('.canvas-item')).toHaveCount(5);
+  await page.getByRole('tab', { name: 'Work' }).click();
+  await expect(page.locator('.canvas-item')).toHaveCount(9);
   await expect(page.locator('.canvas-item.widget-item')).toHaveCount(3);
   await expect(page.locator('.dock-item[draggable="true"]')).toHaveCount(6);
 });
@@ -74,7 +82,7 @@ test('wide → scaled → packed → wide preserve original geometry', async ({ 
   await expect
     .poll(() => page.locator('.board-plane').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a))
     .toBe(1);
-  await expect(page.locator('[data-item-id="mdn"]')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 984, 0)');
+  await expect(page.locator('[data-item-id="mdn"]')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 1008, 0)');
   expect(await coords(page)).toEqual(before);
   expect(errors).toEqual([]);
 });
@@ -182,6 +190,120 @@ test('workspace create/rename/delete and settings preserve shared features', asy
   await expect(settingDialog.locator('.shortcuts-table tbody tr')).toHaveCount(7);
 });
 
+test('visibility switches update preview and workspace, persist on reload and keep settings reachable', async ({
+  page,
+}) => {
+  await seed(page);
+  const before = await coords(page);
+  const openAppearance = async () => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.locator('.setting-dialog').getByRole('button', { name: 'Appearance' }).click();
+  };
+  await openAppearance();
+  const fields = [
+    ['Tavre logo', '.wordmark', '.mini-logo'],
+    ['Action bar', '.ambient-right', '.mini-actions'],
+    ['Explore Earth and wallpaper', '.ambient-left', '.mini-wallpaper'],
+  ];
+  for (const [name, selector, mini] of fields) {
+    const toggle = page.getByRole('switch', { name });
+    await expect(toggle).toBeChecked();
+    await expect(page.locator(selector)).toBeVisible();
+    await expect(page.locator(mini)).toBeVisible();
+    await toggle.press('Space');
+    await expect(page.locator(selector)).toBeHidden();
+    await expect(page.locator(mini)).toBeHidden();
+  }
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await expect(page.locator('.dock-shell')).toBeVisible();
+  for (const [, selector] of fields) await expect(page.locator(selector)).toBeHidden();
+  await expect(page.locator('.search-input')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openAppearance();
+  for (const [name, selector] of fields) {
+    const toggle = page.getByRole('switch', { name });
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(page.locator(selector)).toBeVisible();
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.canvas-item')).toHaveCount(2);
+  expect(await coords(page)).toEqual(before);
+});
+
+test('legacy clock settings leave the upper cells available without moving saved cards', async ({ page }) => {
+  await page.addInitScript(() => {
+    const item = {
+      instanceId: 'under-clock',
+      cachedUrl: 'https://example.org/',
+      cachedTitle: 'Under clock',
+      x: 5,
+      y: 1,
+      size: 'icon',
+    };
+    localStorage.setItem(
+      'tavre_config',
+      JSON.stringify({
+        schemaVersion: 3,
+        settings: { language: 'en', showClock: true },
+        workspaces: [{ id: 'w', name: 'Desk', items: [item], updatedAt: 1 }],
+      })
+    );
+  });
+  await page.goto('/newtab.html');
+  const tile = page.locator('.canvas-item');
+  await expect(tile).toBeVisible();
+  await expect(page.locator('.desk-clock')).toHaveCount(0);
+  const board = await page.locator('.board-plane').boundingBox();
+  expect((await tile.boundingBox()).y - board.y).toBeCloseTo(102, 0);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.locator('.setting-dialog').getByRole('button', { name: 'Appearance' }).click();
+  await expect(page.getByRole('switch', { name: 'Time and date' })).toHaveCount(0);
+  expect(await coords(page)).toEqual([{ x: 5, y: 1 }]);
+});
+
+test('Explore Earth opens from Mist without changing the wallpaper or preloading the globe', async ({ page }) => {
+  const wallpaper = { mode: 'preset', presetId: 'default', blur: 0, dim: 0 };
+  await seed(page, { wallpaper });
+  const explore = page.getByRole('button', { name: 'Explore Earth' });
+  await expect(explore).toBeVisible();
+  await expect(page.locator('.atlas')).toHaveCount(0);
+  await explore.click();
+  await expect(page.locator('.atlas')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.atlas')).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tavre_config')).settings.wallpaper)).toEqual(
+    wallpaper
+  );
+  await page.locator('.change-wallpaper').click();
+  await expect(page.locator('[data-wallpaper-preset="default"]')).toBeVisible();
+});
+
+test('retired lake settings and timer survive reload but playback and the running timer stay out of synced settings', async ({
+  page,
+}) => {
+  const wallpaper = { mode: 'preset', presetId: 'lake', blur: 0, dim: 0 };
+  await seed(page, { wallpaper });
+  await expect(page.locator('html')).toHaveAttribute('data-wallpaper-active', 'false');
+  await page.getByRole('button', { name: 'Focus', exact: true }).click();
+  await page.getByRole('button', { name: '15', exact: true }).click();
+  await page.getByRole('button', { name: 'Start focus' }).click();
+  await page.getByRole('button', { name: 'Focus', exact: true }).click();
+  await expect(page.locator('.tool-panel .session-time')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Focus' })).toContainText('Focus session');
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.reload();
+  await page.getByRole('button', { name: 'Focus', exact: true }).click();
+  await expect(page.locator('.tool-panel .session-time')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Focus' })).toContainText('Paused');
+  await page.getByRole('button', { name: 'End', exact: true }).click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tavre_config')).settings)).toEqual({
+    language: 'en',
+    wallpaper,
+  });
+});
+
 test('reduced motion suppresses attention and board transitions', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await seed(page);
@@ -273,7 +395,7 @@ test('Library uses compact rows, custom sort GlassSelect, hidden scrollbars, and
   await expect(page.locator('.highlighted')).toHaveCount(1);
 });
 
-test('icon tiles display title with ellipsis and large Library virtualizes scrolling', async ({ page }) => {
+test('bookmark cards wrap titles to two lines and large Library virtualizes scrolling', async ({ page }) => {
   await page.route('**/src/newtab/bookmarks/demo.js*', (route) => {
     const children = Array.from({ length: 400 }, (_, i) => ({
       id: 'b-' + i,
@@ -292,7 +414,7 @@ test('icon tiles display title with ellipsis and large Library virtualizes scrol
   });
   await seed(page);
 
-  const iconCaption = page.locator('[data-item-id="vue"] .item-domain');
+  const iconCaption = page.locator('[data-item-id="vue"] .item-title');
   await expect(iconCaption).toHaveText('Vue Documentation');
   const captionStyle = await iconCaption.evaluate((el) => {
     const style = getComputedStyle(el);
@@ -300,13 +422,13 @@ test('icon tiles display title with ellipsis and large Library virtualizes scrol
       textOverflow: style.textOverflow,
       overflow: style.overflow,
       whiteSpace: style.whiteSpace,
-      overflows: el.scrollWidth > el.clientWidth,
+      lines: el.clientHeight / parseFloat(style.lineHeight),
     };
   });
   expect(captionStyle.textOverflow).toBe('ellipsis');
   expect(captionStyle.overflow).toBe('hidden');
-  expect(captionStyle.whiteSpace).toBe('nowrap');
-  expect(captionStyle.overflows).toBe(true);
+  expect(captionStyle.whiteSpace).toBe('normal');
+  expect(captionStyle.lines).toBe(2);
 
   await expect(page.locator('[data-item-id="mdn"] .item-domain')).toHaveText('developer.mozilla.org');
 
@@ -401,7 +523,40 @@ test('Settings dialog adapts cleanly across desktop and narrow viewports in Engl
   }
 });
 
-test('favicon provider switches cleanly and icons render as enlarged circular tokens with shadow', async ({ page }) => {
+test('small site bitmaps stay bounded or use a local vector on the same glass', async ({ page }) => {
+  const data = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 16;
+    canvas.getContext('2d').fillRect(0, 0, 16, 16);
+    return canvas.toDataURL().split(',')[1];
+  });
+  await page.route('https://favicon.im/**', (route) =>
+    route.fulfill({ contentType: 'image/png', body: Buffer.from(data, 'base64') })
+  );
+  await page.addInitScript(
+    (items) => {
+      localStorage.setItem(
+        'tavre_config',
+        JSON.stringify({
+          schemaVersion: 3,
+          workspaceSettings: { activeWorkspaceId: 'w' },
+          workspaces: [{ id: 'w', name: 'Daily', items, updatedAt: 10 }],
+          settings: { faviconProvider: 'favicon-im' },
+        })
+      );
+    },
+    [items[0], { ...items[0], x: 2, instanceId: 'github', bookmarkId: 'demo-github', cachedUrl: 'https://github.com/' }]
+  );
+  await page.goto('/newtab.html');
+  const image = page.locator('[data-item-id="vue"] .bookmark-icon-image');
+  await expect(image).toHaveCSS('width', '24px');
+  await expect(page.locator('[data-item-id="github"] img')).toHaveAttribute('src', /marks\/github.svg$/);
+  expect(
+    await page.locator('.canvas-item .bookmark-icon-frame').evaluateAll((els) => els.map((el) => el.offsetWidth))
+  ).toEqual([40, 40]);
+});
+
+test('switching providers keeps one full-size launcher with no inset favicon', async ({ page }) => {
   const svgBody =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#10b981"/></svg>';
   await page.route(/^https:\/\/(?:www\.google\.com\/s2\/|(?:[^/]+\.)?favicon\.im\/)/, (route) =>
@@ -422,6 +577,18 @@ test('favicon provider switches cleanly and icons render as enlarged circular to
   await expect(page.locator('.canvas-item')).toHaveCount(2);
 
   await expect(page.locator('[data-item-id="vue"] .bookmark-icon.monogram')).toBeVisible();
+  const plate = page.locator('[data-item-id="vue"] .bookmark-icon-frame');
+  const geometry = () =>
+    plate.evaluate((el) => [
+      el.offsetWidth,
+      el.offsetHeight,
+      getComputedStyle(el).borderRadius,
+      getComputedStyle(el).backgroundImage,
+    ]);
+  const fallback = await geometry();
+  expect(fallback[0]).toBe(fallback[1]);
+  expect(fallback[2]).not.toBe('50%');
+  expect(fallback[3]).toContain('gradient');
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const defaultRadio = page.getByRole('radio', { name: /Default Icons/i });
@@ -442,10 +609,11 @@ test('favicon provider switches cleanly and icons render as enlarged circular to
     const style = getComputedStyle(el);
     return { width: rect.width, height: rect.height, radius: style.borderRadius, filter: style.filter };
   });
-  expect(Math.round(metrics.width)).toBe(50);
-  expect(Math.round(metrics.height)).toBe(50);
-  expect(metrics.radius).toBe('50%');
-  expect(metrics.filter).toContain('drop-shadow');
+  expect(await geometry()).toEqual(fallback);
+  expect(metrics.width).toBeCloseTo(fallback[0], 1);
+  expect(metrics.height).toBeCloseTo(metrics.width, 1);
+  expect(metrics.radius).toBe(fallback[2]);
+  expect(metrics.filter).toBe('none');
 
   await googleRadio.click();
   await expect(googleRadio).toHaveAttribute('aria-checked', 'true');
@@ -562,14 +730,17 @@ test('blank Canvas context menu opens All Bookmarks and places added icon at the
   const board = await page.locator('.board-space').boundingBox();
   const targetCol = 5;
   const targetRow = 5;
-  const clickX = board.x + 24 + targetCol * 96 + 48;
+  const origin = await page
+    .locator('.board-plane')
+    .evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue('--grid-origin-x')));
+  const clickX = board.x + origin + targetCol * 96 + 48;
   const clickY = board.y + targetRow * 96 + 48;
 
   await page.mouse.click(clickX, clickY, { button: 'right' });
   const contextMenu = page.locator('.canvas-context-menu');
   await expect(contextMenu).toBeVisible();
   const firstMenuItem = contextMenu.getByRole('menuitem').first();
-  await expect(firstMenuItem).toHaveText('添加固定图标');
+  await expect(firstMenuItem).toHaveText('添加书签卡片');
 
   await firstMenuItem.click();
   await expect(contextMenu).toHaveCount(0);
@@ -588,21 +759,18 @@ test('blank Canvas context menu opens All Bookmarks and places added icon at the
     const saved = JSON.parse(localStorage.getItem('tavre_config')).workspaces[0].items;
     return saved.find((entry) => entry.cachedUrl?.includes('vite'));
   });
-  expect(placedItem).toMatchObject({ x: targetCol, y: targetRow, size: 'icon' });
+  expect(placedItem).toMatchObject({ x: targetCol, y: targetRow, size: 'wide' });
 });
 
-test('wallpaper gallery supports presets, sliders, local upload toggle, and reload persistence', async ({ page }) => {
-  const samplePng = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2mQAAAAASUVORK5CYII=',
-    'base64'
-  );
-  await seed(page);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.locator('.setting-dialog').getByRole('button', { name: 'Appearance', exact: true }).click();
-  await page.locator('[data-wallpaper-preset="fjord"]').click();
+test('wallpaper gallery offers only Orbit and Mist, remembers sliders and survives reload', async ({ page }) => {
+  await seed(page, { wallpaper: { mode: 'preset', presetId: 'default' } });
+  await page.locator('.change-wallpaper').click();
+  await expect(page.locator('.wallpaper-gallery button')).toHaveCount(2);
+  await expect(page.locator('input[accept="image/*"]')).toHaveCount(0);
+  await page.locator('[data-wallpaper-preset="orbit"]').click();
   await expect
     .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('tavre_config')).settings.wallpaper?.presetId))
-    .toBe('fjord');
+    .toBe('orbit');
   expect(
     await page.evaluate(() => {
       const root = document.documentElement;
@@ -619,28 +787,6 @@ test('wallpaper gallery supports presets, sliders, local upload toggle, and relo
   await expect
     .poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--app-wallpaper-blur')))
     .toBe('10px');
-
-  await page.locator('input[accept="image/*"]').setInputFiles({
-    name: 'custom.png',
-    mimeType: 'image/png',
-    buffer: samplePng,
-  });
-  await expect(page.getByTestId('wallpaper-remove-btn')).toBeVisible();
-  await expect
-    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('tavre_config')).settings.wallpaper?.mode))
-    .toBe('custom');
-
-  await page.locator('[data-wallpaper-preset="sage"]').click();
-  await expect
-    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('tavre_config')).settings.wallpaper?.mode))
-    .toBe('preset');
-  await page.getByTestId('wallpaper-custom-tile').click();
-  await expect
-    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('tavre_config')).settings.wallpaper?.mode))
-    .toBe('custom');
-
-  await page.getByTestId('wallpaper-remove-btn').click();
-  await expect(page.getByTestId('wallpaper-remove-btn')).toHaveCount(0);
 
   await page.reload();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.wallpaperActive)).toBe('true');
@@ -853,6 +999,11 @@ test('static demo loads without errors', async ({ page }) => {
   );
   await page.setViewportSize({ width: 1920, height: 1080 });
   try {
+    await page.addInitScript(
+      () =>
+        !localStorage.getItem('tavre_config') &&
+        localStorage.setItem('tavre_config', JSON.stringify({ settings: { wallpaper: { presetId: 'orbit' } } }))
+    );
     await page.goto(`http://127.0.0.1:${server.address().port}/index.html`);
     await expect(page.locator('.canvas-item').first()).toBeVisible();
     await expect(page.locator('.workspace-dot').first()).toBeVisible();
@@ -875,6 +1026,13 @@ test('static demo loads without errors', async ({ page }) => {
       });
     });
     expect(noOverlap).toBe(true);
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.body, '::before').backgroundImage))
+      .toContain('/orbit/unlit-en.webp');
+    await page.locator('.explore').click();
+    await expect(page.locator('.atlas')).toHaveAttribute('data-state', 'ready', { timeout: 10000 });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.atlas')).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     await new Promise((resolveClose) => server.close(resolveClose));
@@ -1036,4 +1194,51 @@ test('Live Tabs popover, staging workspace Smart Resume & Promote, Unified Comma
   // Regular workspace right-click menu still exposes Smart Resume when it contains HTTP links
   await page.getByRole('tab', { name: 'Daily', exact: true }).click({ button: 'right' });
   await expect(page.getByTestId('workspace-smart-resume-btn')).toBeVisible();
+});
+
+test('the last painted column accepts a fixed wide card and survives resizing and reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1725, height: 916 });
+  await seed(page);
+  const tile = page.locator('[data-item-id="vue"]');
+  await tile.click({ button: 'right' });
+  await expect(page.locator('.canvas-menu:visible')).toBeVisible();
+  await expect(page.locator('.canvas-menu:visible')).not.toContainText(/1×1|2×1|Resize/);
+  await page.keyboard.press('Escape');
+  await expect(tile).toHaveClass(/wide/);
+  await expect(tile).toHaveCSS('column-gap', '8px');
+  await expect(tile.locator('.item-domain')).toBeVisible();
+  await tile.hover();
+  await page.mouse.down();
+  const grid = await page.locator('.board-plane').evaluate((el) => {
+    const r = el.getBoundingClientRect(),
+      style = getComputedStyle(el, '::before');
+    return { left: r.x + parseFloat(style.left), width: parseFloat(style.width), top: r.top };
+  });
+  expect(grid.left * 2 + grid.width).toBeCloseTo(1725, 1);
+  expect(grid.width).toBe(17 * 96);
+  const x = grid.left + grid.width - 96;
+  await page.mouse.move(x, grid.top + 48, { steps: 10 });
+  const preview = await page.locator('.drop-preview').boundingBox({ timeout: 2000 });
+  expect(preview.x + preview.width / 2).toBeCloseTo(x, 1);
+  await page.mouse.up();
+  await expect.poll(async () => (await coords(page))[0]).toEqual({ x: 15, y: 0 });
+  const large = page.locator('[data-item-id="mdn"]');
+  const box = await large.boundingBox();
+  await page.mouse.move(box.x + 10, box.y + 15);
+  await page.mouse.down();
+  await page.mouse.move(x + 85, grid.top + 96 + 15, { steps: 8 });
+  const widePreview = await page.locator('.drop-preview').boundingBox({ timeout: 2000 });
+  expect(widePreview.x + widePreview.width).toBeCloseTo(grid.left + grid.width, 1);
+  await page.mouse.up();
+  await expect.poll(async () => (await coords(page))[1]).toEqual({ x: 15, y: 1 });
+  await page.setViewportSize({ width: 950, height: 700 });
+  await expect(page.locator('.board-plane')).toHaveClass(/packed/);
+  await page.setViewportSize({ width: 1725, height: 916 });
+  await page.reload();
+  await expect
+    .poll(async () => {
+      const box = await tile.boundingBox();
+      return box.x + box.width / 2;
+    })
+    .toBeCloseTo(x, 1);
 });

@@ -4,6 +4,37 @@ All notable changes to Tavre are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.5.1] - Unreleased
+
+### Added
+
+- Drag a bookmark card onto another to preview a shift within a group or swap across groups. Undo restores every affected card in one step.
+- Select tabs and bookmarks together, preview a destination, and send them by dragging or pressing a workspace number. Use Alt+Enter to send a search result directly.
+- Move cards and widgets between workspaces and undo up to 20 recent transfers or moves in the current page. Drag a bookmark to a library folder to file it.
+- Personalize workspace icons, compare cities in Explore Earth, and adjust desktop visibility.
+
+### Changed
+
+- Orbital dawn tracks sunlight over China, Japan or Europe based on the interface language. Explore Earth keeps your starred city. The gallery now offers Orbital dawn and Mist. Existing uploaded files remain local.
+- Desktop bookmarks use fixed 2×1 glass cards. Older shortcuts expand in place where possible, with collisions resolved around existing cards and widgets. Labels wrap to two lines and reveal longer names on hover or keyboard focus. Small favicons use a matching bundled vector when available or stay near their original size. Orbital widgets use translucent glass with light text.
+- Settings, the bookmark library and the organizer share a translucent surface with rim refraction.
+
+- Give Search and the toolbar semicircular ends, align the Dock rim with its icons, and keep landscape details visible through clear glass.
+
+### Fixed
+
+- Call Chrome tab APIs directly for live search and duplicate detection. Skip closing saved tabs when the final URL check fails.
+- Sweep leaves tabs open when they do not fit, change pages, move windows or become pinned during saving. Smart Resume distinguishes hash routes used by single-page apps.
+- Center the grid and draw only usable columns, including the rightmost drop target. Remove the desktop clock and date to free the cells above Search.
+- Preserve moves during concurrent workspace renames and retain landscape choices when a 4.4.1 peer republishes the same revision.
+
+### Performance
+
+- Stage the first frame of the organizer, settings and bookmark library. Prepare the organizer on press and release cancelled previews.
+- Refract the edges of Search, the Dock and toolbar in one pass. Match panel reflections to the workspace landscape and animate the selection and switch thumbs without resizing their hit areas.
+- Reuse the startup snapshot and tab index, mount workspace previews near the visible area, and keep the grid stable during dragging.
+- Skip bookmark reads for complete sync snapshots. Resolve incomplete links using one index per sync.
+
 ## [4.4.1] - 2026-12-09
 
 ### Changed & Fixed

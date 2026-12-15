@@ -1,3 +1,4 @@
+import { stamps } from './stamps.js';
 import { createBookmarkKey, resolveBookmarkReference } from '../bookmarks/bookmarks.js';
 import { getFaviconUrl } from '../shared/favicon.js';
 import { isWidgetItem, normalizeWidgetProps, normalizeWidgetSize } from '../widgets/registry.js';
@@ -51,6 +52,7 @@ const shouldApplyWorkspaceSettings = (incoming = {}, current = {}) => {
 
 const normalizeWorkspace = (workspace = {}, index = 0) => ({
   id: workspace?.id || createId('workspace'),
+  ...(stamps.includes(workspace?.stamp) ? { stamp: workspace.stamp } : {}),
   ...(workspace?.isPlaceholder ? { isPlaceholder: true } : {}),
   ...(workspace?.isStaging ? { isStaging: true } : {}),
   ...(Number.isFinite(Number(workspace?.sweptAt)) && Number(workspace.sweptAt) > 0
@@ -63,7 +65,7 @@ const normalizeWorkspace = (workspace = {}, index = 0) => ({
   updatedAt: workspace?.updatedAt || Date.now(),
   deletedAt: workspace?.deletedAt || null,
   deviceId: workspace?.deviceId || '',
-  items: Array.isArray(workspace?.items) ? workspace.items.map(normalizeWorkspaceItem).filter(Boolean) : [],
+  items: normalizeItems(workspace?.items),
 });
 
 const normalizeWorkspaces = (workspaces = []) => {
@@ -130,13 +132,36 @@ const normalizeWorkspaceItem = (item = {}) => {
     bookmarkKey: item.bookmarkKey || createBookmarkKey({ title: item.cachedTitle, url: item.cachedUrl }),
     x: Number.isFinite(Number(item.x)) ? Math.max(0, Number(item.x)) : 0,
     y: Number.isFinite(Number(item.y)) ? Math.max(0, Number(item.y)) : 0,
-    size: item.size === 'wide' ? 'wide' : 'icon',
+    size: 'wide',
     customTitle: item.customTitle || '',
     locked: !!item.locked,
     cachedTitle: item.cachedTitle || '',
     cachedUrl: item.cachedUrl || '',
   };
 };
+
+// Expand legacy shortcuts once in canonical space. Existing cards and
+// widgets own their cells first. Never use the local window size for sync.
+function normalizeItems(raw) {
+  if (!Array.isArray(raw)) return [];
+  const expanded = new Set();
+  const items = raw
+    .map((entry) => {
+      const item = normalizeWorkspaceItem(entry);
+      if (item && !isWidgetItem(item) && entry.size !== 'wide') expanded.add(item.instanceId);
+      return item;
+    })
+    .filter(Boolean);
+  if (!expanded.size) return items;
+  const cells = layoutWorkspaceItems({
+    items,
+    maxCols: Math.max(12, ...items.map((item) => item.x + 2)),
+    maxRows: Math.max(8, ...items.map((item) => item.y + getItemSpan(item.size).rows)),
+    preserveFree: true,
+    expanded,
+  });
+  return items.map((item) => ({ ...item, ...cells.get(item.instanceId) }));
+}
 
 const createWorkspaceItemFromBookmark = (bookmark, options = {}) => {
   if (!bookmark?.id && !bookmark?.url) return null;
@@ -145,7 +170,6 @@ const createWorkspaceItemFromBookmark = (bookmark, options = {}) => {
     bookmarkId: String(bookmark.id || ''),
     x: options.x || 0,
     y: options.y || 0,
-    size: options.size || 'icon',
     cachedTitle: bookmark.title || '',
     cachedUrl: bookmark.url || '',
     bookmarkKey: createBookmarkKey(bookmark),

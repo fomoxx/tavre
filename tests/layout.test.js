@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   deriveLayout,
+  cardInsertion,
   pointToCell,
   resolvePointCell,
   canonicalDragCell,
@@ -9,7 +10,7 @@ import {
   findNearestFreeCell,
   getItemSpan,
 } from '../src/newtab/workspace/layout.js';
-import { migrateConfig, mergeWorkspaces } from '../src/newtab/workspace/migration.js';
+import { migrateConfig, mergeWorkspaces, upgradeDesktop } from '../src/newtab/workspace/migration.js';
 import { syncData, LOCAL_ONLY_KEYS } from '../src/newtab/sync/policy.js';
 
 const items = [
@@ -95,7 +96,7 @@ test('resolvePointCell maps blank-canvas clicks to exact cells and clamps viewpo
       maxCols: 14,
       maxRows: 7,
     }),
-    { x: 13, y: 6 }
+    { x: 12, y: 6 }
   );
   assert.deepEqual(resolvePointCell({ clientX: 200, clientY: 200, rect: null, scale: 1, grid: 96, origin }), {
     x: 0,
@@ -199,7 +200,7 @@ test('migration is idempotent and preserves canonical coordinates', () => {
   assert.equal(next.schemaVersion, 3);
   assert.deepEqual(
     next.workspaces[0].items.map(({ x, y, size }) => ({ x, y, size })),
-    items.map(({ x, y, size }) => ({ x, y, size }))
+    items.map(({ x, y }) => ({ x, y, size: 'wide' }))
   );
   assert.equal(migrateConfig(next), next);
   assert.equal(next.workspaceSettings.activeWorkspaceId, 'w');
@@ -231,4 +232,117 @@ test('sync allowlist excludes local credentials and unknown keys', () => {
   assert.equal('arbitrary' in synced, false);
   assert.ok(!serialized.includes('test-only-password'));
   assert.equal(syncData(data).workspaces[0].items[1].x, 10);
+});
+
+test('upgrades preserve the original wallpaper without adding retired visibility settings', () => {
+  const workspaces = [{ items: [{ x: 3, y: 0, size: 'wide' }] }];
+  assert.equal(upgradeDesktop(undefined, { workspaces }), null);
+  assert.equal(upgradeDesktop('4.5.0', { workspaces }), null);
+  assert.equal(upgradeDesktop('4.4.1', { workspaces: [{ isPlaceholder: true, items: [] }] }), null);
+  assert.equal(
+    upgradeDesktop('4.4.1', { workspaces, settings: { showClock: true, wallpaper: { mode: 'custom' } } }),
+    null
+  );
+  const settings = upgradeDesktop('4.4.1', { workspaces, settings: { language: 'ja' } });
+  assert.equal(settings.language, 'ja');
+  assert.equal(settings.wallpaper.presetId, 'default');
+  assert.equal(settings.showClock, undefined);
+  assert.equal(upgradeDesktop('4.4.1', { workspaces: [{ items: [{ x: 0, y: 0 }] }] }).showClock, undefined);
+  assert.equal(upgradeDesktop('4.4.1', { workspaces, settings }), null);
+});
+
+test('every density centers only whole columns and resolves both ends of the last cell', () => {
+  for (const width of [360, 1080, 1440, 1725, 1920, 2560]) {
+    for (const density of ['compact', 'comfortable', 'spacious']) {
+      const layout = deriveLayout([{ instanceId: 'legacy', x: 16, y: 7, size: 'icon' }], width, density, [], 730, 1200);
+      const { scale, origin, grid, maxCols } = layout;
+      assert.ok(Math.abs((2 * origin.x + maxCols * grid) * scale - width) < 0.001);
+      for (const inset of [1, grid - 1]) {
+        const cell = pointToCell({
+          ...layout,
+          rect: { left: 0, top: 0 },
+          clientX: (origin.x + (maxCols - 1) * grid + inset) * scale,
+          clientY: 12,
+        });
+        assert.deepEqual(cell, { x: maxCols - 1, y: 0 });
+      }
+    }
+  }
+});
+
+test('legacy shortcuts expand around existing cards and widgets without overlapping or drifting', () => {
+  const legacy = Array.from({ length: 5 }, (_, x) => ({
+    instanceId: String(x),
+    cachedUrl: 'https://example.org/' + x,
+    x,
+    y: 0,
+    size: 'icon',
+  }));
+  const existing = [
+    { ...items[1], x: 5, y: 0 },
+    { instanceId: 'clock', kind: 'widget', widgetType: 'timestamp', size: 'large', x: 7, y: 0 },
+  ];
+  const source = [{ id: 'w', items: [...legacy, ...existing] }];
+  const first = mergeWorkspaces([], source);
+  const cards = first[0].items;
+  assert.equal(cards.length, 7);
+  assert.deepEqual(
+    cards.slice(5).map(({ x, y, size }) => [x, y, size]),
+    [
+      [5, 0, 'wide'],
+      [7, 0, 'large'],
+    ]
+  );
+  const seen = new Set();
+  for (const item of cards) {
+    if (!item.kind) assert.equal(item.size, 'wide');
+    for (let dx = 0; dx < 2; dx++)
+      for (let dy = 0; dy < getItemSpan(item.size).rows; dy++) {
+        const key = [item.x + dx, item.y + dy].join(':');
+        assert.ok(!seen.has(key));
+        seen.add(key);
+      }
+  }
+  assert.deepEqual(mergeWorkspaces([], first), first);
+  assert.equal(legacy[0].size, 'icon');
+});
+
+test('card insertion rotates connected slots, skips locked cards and widgets, and preserves gaps', () => {
+  const cards = [
+    [0, 0],
+    [2, 0],
+    [0, 1],
+    [2, 1],
+    [10, 1],
+    [4, 0],
+    [4, 1],
+  ].map(([x, y], i) => ({ x, y, instanceId: String(i), size: 'wide' }));
+  cards[5].locked = true;
+  cards[6].kind = 'widget';
+  const plan = (a, b) => cardInsertion(cards, String(a), String(b));
+  assert.deepEqual(
+    [...plan(0, 3)],
+    [
+      ['0', '3'],
+      ['1', '0'],
+      ['2', '1'],
+      ['3', '2'],
+    ]
+  );
+  assert.deepEqual(
+    [...plan(3, 1)],
+    [
+      ['3', '1'],
+      ['2', '3'],
+      ['1', '2'],
+    ]
+  );
+  assert.deepEqual(
+    [...plan(0, 4)],
+    [
+      ['0', '4'],
+      ['4', '0'],
+    ]
+  );
+  for (const i of [0, 5, 6, 10]) assert.equal(plan(0, i), null);
 });

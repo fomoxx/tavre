@@ -197,7 +197,8 @@ onUnmounted(() => {
   min-height: 40px;
   min-width: 40px;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: calc(var(--glass-radius-bar) - 1px);
+  corner-shape: round;
   color: var(--text-sub);
   cursor: pointer;
   font: inherit;

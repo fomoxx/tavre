@@ -2,7 +2,7 @@
   "name": "tavre",
   "displayName": "Tavre — New Tab Workspace & Tab Manager",
   "shortName": "Tavre",
-  "version": "4.4.1",
+  "version": "4.5.1",
   "author": "Tavre",
   "description": "Open-source Liquid Glass new tab: live open-tab awareness, one-click tab sweep, bookmark search, widgets & WebDAV sync. No account.",
   "type": "module",
@@ -44,7 +44,7 @@
   },
   "dependencies": {
     "less": "^4.2.0",
-    "vue": "^3.2.37"
+    "vue": "^3.5.0"
   },
   "devDependencies": {
     "@crxjs/vite-plugin": "^2.0.0-beta.19",

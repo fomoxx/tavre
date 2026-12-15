@@ -21,7 +21,7 @@ We aim to acknowledge reports promptly and verify fixes before publishing an adv
 - Tavre requests **zero** install-time `host_permissions`.
 - Extension permissions are limited to `storage`, `bookmarks`, `alarms`, and `tabs` (`tabs` is used strictly locally for exact-URL live presence indicators, duplicate-tab cleanup, sweeping open tabs into staging workspaces, and resuming unopened links; open-tab data is never uploaded to any developer server).
 - Cross-origin access (`optional_host_permissions: ["https://*/*", "http://*/*"]`) is requested strictly per origin through explicit user interaction when configuring or running WebDAV sync or testing/using a custom OpenAI-compatible translation endpoint.
-- The default favicon provider (**Default Icons**) renders local letter monograms only and makes zero external network requests. Switching to **Google Favicon** or **favicon.im** loads icons directly from that provider (and only performs cross-origin `fetch()` caching into IndexedDB `tavre-favicons` if origin permission is already granted); `localhost`, `.local`, and private IP hosts are skipped.
+- The default favicon provider (**Default Icons**) renders bundled icons or letter monograms and makes zero external network requests. Switching to **Google Favicon** or **favicon.im** loads icons directly from that provider (and only performs cross-origin `fetch()` caching into IndexedDB `tavre-favicons` if origin permission is already granted); `localhost`, `.local`, and private IP hosts are skipped.
 
 ### Credentials and plaintext JSON behavior
 

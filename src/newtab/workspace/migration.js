@@ -29,3 +29,14 @@ export function mergeWorkspaces(local = [], remote = []) {
   }
   return normalizeWorkspaces([...byId.values()]);
 }
+
+// Only the extension update event identifies an old install reliably. A new
+// install, a restored backup and a legacy user can all have schema version 3.
+export function upgradeDesktop(previousVersion, { workspaces = [], settings = {} }) {
+  const [major, minor] = String(previousVersion).split('.').map(Number);
+  if (!(major < 4 || (major === 4 && minor < 5))) return null;
+  const desks = workspaces.filter((w) => !w.deletedAt && !w.isPlaceholder);
+  if (!desks.length) return null;
+  if (settings.wallpaper !== undefined) return null;
+  return { ...settings, wallpaper: { mode: 'preset', presetId: 'default', dim: 0, blur: 0 } };
+}

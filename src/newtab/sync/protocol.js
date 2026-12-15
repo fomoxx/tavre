@@ -1,3 +1,4 @@
+import { stamps } from '../workspace/stamps.js';
 import { syncData } from './policy.js';
 
 export const PROTOCOL_VERSION = 5;
@@ -14,7 +15,7 @@ function sortValue(value) {
     );
   return value;
 }
-export const equal = (a, b) => stableStringify(a) === stableStringify(b);
+export const equal = (a, b) => a === b || stableStringify(a) === stableStringify(b);
 
 // Device references and view state are never part of a shared layout revision.
 export function sharedData(config = {}) {
@@ -103,6 +104,27 @@ export const maxCounter = (...clocks) =>
     )
   );
 
+// A move revises two complete layouts. Mark both halves, including undo, without
+// copying URLs, coordinates or item lists into the logical clocks.
+function movedLayouts(keys, before, after) {
+  const result = new Set();
+  if (keys.length < 2) return result;
+  const source = new Map();
+  for (const key of keys) {
+    for (const item of before[key]?.items || []) if (item.instanceId) source.set(item.instanceId, key);
+  }
+  for (const key of keys) {
+    for (const item of after[key]?.items || []) {
+      const origin = source.get(item.instanceId);
+      if (origin && origin !== key && !after[origin]?.items.some((old) => old.instanceId === item.instanceId)) {
+        result.add(origin);
+        result.add(key);
+      }
+    }
+  }
+  return result;
+}
+
 export function recordChanges(before, after, state, deviceId) {
   const previous = units(before),
     next = units(after);
@@ -111,8 +133,30 @@ export function recordChanges(before, after, state, deviceId) {
   );
   const clocks = { ...(state.clocks || {}) };
   const counter = Math.max(state.counter || 0, maxCounter(clocks)) + (changed.length ? 1 : 0);
-  for (const key of changed)
-    clocks[key] = { counter, deviceId, vector: { ...versionVector(clocks[key]), [deviceId]: counter } };
+  const moves = movedLayouts(
+    changed.filter((key) => key.startsWith('workspace:')),
+    previous,
+    next
+  );
+  for (const key of changed) {
+    const prior = clocks[key];
+    const stamp = { counter, deviceId, vector: { ...versionVector(prior), [deviceId]: counter } };
+    if (moves.has(key)) stamp.move = true;
+    else if (
+      key.startsWith('workspace:') &&
+      previous[key] &&
+      next[key] &&
+      equal(previous[key].items, next[key].items)
+    ) {
+      // A rename, stamp or order change did not write a new layout. Retain
+      // the vector of the layout it actually observed, even across renames.
+      stamp.layout = prior?.layout || versionVector(prior);
+      // Do not revive an already acknowledged transfer when a user renames
+      // the desk later. Only carry an unpublished move through a local rename.
+      if (prior?.move && !equal(prior, state.base?.clocks?.[key])) stamp.move = true;
+    }
+    clocks[key] = stamp;
+  }
   return { ...state, deviceId, clocks, counter, dirty: state.dirty || !!changed.length };
 }
 
@@ -144,6 +188,17 @@ export function mergeDocuments(base, local, remote) {
           ? 'local'
           : 'remote';
     if (lc && rc && !sameContent(l[key], r[key])) {
+      const left = { value: l[key], stamp: local.clocks?.[key] || {} };
+      const right = { value: r[key], stamp: remote.clocks?.[key] || {} };
+      if (left.stamp.move || right.stamp.move) {
+        winner = compareCandidates(left, right) > 0 ? 'local' : 'remote';
+        const combined = withPresentation(left, right) || withPresentation(right, left);
+        if (combined) {
+          merged[key] = combined;
+          clocks[key] = { ...(winner === 'local' ? left : right).stamp, vector: combinedVector([left, right]) };
+          continue;
+        }
+      }
       // Deletion wins over concurrent editing; the edited snapshot remains recoverable.
       if (l[key]?.deletedAt || r[key]?.deletedAt) winner = l[key]?.deletedAt ? 'local' : 'remote';
       const loser = winner === 'local' ? r[key] : l[key];
@@ -171,13 +226,15 @@ const isRecord = (value) => value && typeof value === 'object' && !Array.isArray
 const validKey = (key) =>
   /^(workspace|settings|translationConfig):.+$/.test(key) ||
   ['theme', 'pinnedBookmarks', 'workspaceSettings'].includes(key);
+const validVector = (vector) =>
+  isRecord(vector) && Object.values(vector).every((value) => Number.isSafeInteger(value) && value >= 0);
 const validStamp = (stamp) =>
   isRecord(stamp) &&
   (stamp.counter === undefined || (Number.isSafeInteger(stamp.counter) && stamp.counter >= 0)) &&
   (stamp.deviceId === undefined || typeof stamp.deviceId === 'string') &&
-  (stamp.vector === undefined ||
-    (isRecord(stamp.vector) &&
-      Object.values(stamp.vector).every((value) => Number.isSafeInteger(value) && value >= 0)));
+  (stamp.move === undefined || typeof stamp.move === 'boolean') &&
+  (stamp.layout === undefined || validVector(stamp.layout)) &&
+  (stamp.vector === undefined || validVector(stamp.vector));
 const validWorkspace = (workspace) =>
   isRecord(workspace) &&
   typeof workspace.id === 'string' &&
@@ -244,6 +301,47 @@ function dominates(a, b) {
   );
 }
 
+// For a concurrent move and rename, take the entire moved grid and the
+// other device's presentation. Never splice coordinates. If both changed
+// their grid, keep the competing snapshot in the recoverable history.
+function withPresentation(move, peer) {
+  if (
+    !move.stamp?.move ||
+    !peer.stamp?.layout ||
+    peer.stamp.move ||
+    !move.value ||
+    !peer.value ||
+    move.value.deletedAt ||
+    peer.value.deletedAt ||
+    !dominates(move.stamp, { vector: peer.stamp.layout })
+  )
+    return null;
+  return { ...peer.value, items: move.value.items, updatedAt: Math.max(move.value.updatedAt, peer.value.updatedAt) };
+}
+
+function combinedVector(entries) {
+  const vector = Object.create(null);
+  for (const entry of entries)
+    for (const [device, counter] of Object.entries(versionVector(entry.stamp)))
+      vector[device] = Math.max(vector[device] || 0, counter);
+  return vector;
+}
+
+function compareCandidates(a, b) {
+  const byRevision =
+    Number(!!a.value?.deletedAt) - Number(!!b.value?.deletedAt) ||
+    Number(!!a.stamp.move) - Number(!!b.stamp.move) ||
+    compareStamp(a.stamp, b.stamp);
+  if (byRevision) return byRevision;
+  // 4.4.1 normalizes the same revision without the optional landscape.
+  // A real later edit (including a clear) still takes precedence.
+  if ((a.value?.stamp || b.value?.stamp) && equal(versionVector(a.stamp), versionVector(b.stamp))) {
+    const byLandscape = Number(stamps.includes(a.value?.stamp)) - Number(stamps.includes(b.value?.stamp));
+    if (byLandscape) return byLandscape;
+  }
+  return compareText(stableStringify(a.value) || '', stableStringify(b.value) || '');
+}
+
 // Each device is the only writer of its file. Merge causal revisions rather than
 // treating a stale device snapshot as a fresh edit. Workspaces remain atomic.
 export function mergeDeviceDocuments(documents) {
@@ -262,21 +360,14 @@ export function mergeDeviceDocuments(documents) {
     clocks = Object.create(null);
   for (const [key, entries] of candidates) {
     const maximal = entries.filter((entry) => !entries.some((other) => dominates(other.stamp, entry.stamp)));
-    maximal.sort(
-      (a, b) =>
-        Number(!!a.value?.deletedAt) - Number(!!b.value?.deletedAt) ||
-        compareStamp(a.stamp, b.stamp) ||
-        compareText(stableStringify(a.value) || '', stableStringify(b.value) || '')
-    );
+    maximal.sort(compareCandidates);
     const winner = maximal.at(-1);
-    const vector = Object.create(null);
-    for (const entry of entries)
-      for (const [device, counter] of Object.entries(versionVector(entry.stamp)))
-        vector[device] = Math.max(vector[device] || 0, counter);
-    values[key] = winner.value;
+    const vector = combinedVector(entries);
+    const presentation = winner.stamp.move && maximal.findLast((entry) => withPresentation(winner, entry));
+    values[key] = presentation ? withPresentation(winner, presentation) : winner.value;
     clocks[key] = { ...winner.stamp, vector };
     for (const entry of maximal) {
-      if (sameContent(entry.value, winner.value)) continue;
+      if (entry === winner || entry === presentation || sameContent(entry.value, winner.value)) continue;
       // Schema normalization can change representation without creating a user
       // revision. Two representations of that revision are not concurrent edits.
       if (

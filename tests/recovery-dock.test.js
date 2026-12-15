@@ -53,3 +53,30 @@ test('center reservation prevents packing and explicit placement without mutatin
   assert.equal(layout.isBlocked(cell, 'icon'), false);
   assert.deepEqual(items, copy);
 });
+
+test('the Dock reclaims its side gutters when wallpaper and action buttons are hidden', () => {
+  const full = getDockLayoutMetrics(1120, 14, 2);
+  const left = getDockLayoutMetrics(1120, 14, 2, { showActionBar: false });
+  const clear = getDockLayoutMetrics(1120, 14, 2, { showWallpaperButton: false, showActionBar: false });
+  assert.ok(full.visiblePinnedCount < left.visiblePinnedCount);
+  assert.ok(left.visiblePinnedCount < clear.visiblePinnedCount);
+  assert.equal(clear.overflowCount, 0);
+  assert.ok(getDockLayoutMetrics(667, 14, 2, { short: true }).shellWidth <= 667 - 2 * 164);
+});
+
+test('a compact two-row strip stays centered and in reading order below Search', () => {
+  const items = Array.from({ length: 6 }, (_, i) => ({ instanceId: String(i), x: i + 3, y: 4, size: 'icon' }));
+  const regions = [
+    { left: 6, top: 116, right: 354, bottom: 196 },
+    { left: 80, top: 0, right: 280, bottom: 112 },
+  ];
+  const result = deriveLayout(items, 360, 'comfortable', regions, 314, 1200);
+  const cells = items.map(({ instanceId }) => result.cells.get(instanceId));
+  assert.equal(new Set(cells.map((cell) => cell.y)).size, 2);
+  for (const [i, cell] of cells.entries()) {
+    assert.equal(cell.x, cells[0].x + (i % 3));
+    assert.equal(cell.y, cells[0].y + Math.floor(i / 3));
+    assert.equal(result.isBlocked(cell, 'icon'), false);
+  }
+  assert.ok(Math.abs((result.origin.x + (cells[0].x + 1.5) * result.grid) * result.scale - 180) < 0.01);
+});

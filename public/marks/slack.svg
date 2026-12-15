@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+<defs><path id="s" d="M9 14.5A4.5 4.5 0 1 0 4.5 19H9ZM14.5 19A4.5 4.5 0 0 0 19 14.5V5a4.5 4.5 0 0 0-9 0v9.5a4.5 4.5 0 0 0 4.5 4.5Z"/></defs>
+<use href="#s" fill="#36c5f0" transform="rotate(-90 20 20) scale(-1 1) translate(-40 0)"/>
+<use href="#s" fill="#2eb67d" transform="scale(-1 1) translate(-40 0)"/>
+<use href="#s" fill="#ecb22e" transform="rotate(90 20 20) scale(-1 1) translate(-40 0)"/>
+<use href="#s" fill="#e01e5a" transform="rotate(180 20 20) scale(-1 1) translate(-40 0)"/>
+</svg>

@@ -42,11 +42,10 @@
   <button
     v-else
     type="button"
-    class="canvas-item glass-tile glass-hover"
+    class="canvas-item glass-tile glass-hover wide"
     :class="[
       {
         missing: item.missing,
-        wide: item.size === 'wide',
         live: isLive,
         dragging: item.dragging,
         'glass-raised': item.dragging,
@@ -56,6 +55,7 @@
       highlightClass,
     ]"
     :data-live-tab="isLive ? 'true' : undefined"
+    :aria-label="item.displayTitle || domain"
     :tabindex="parked ? -1 : undefined"
     :aria-hidden="parked ? 'true' : undefined"
     :style="itemStyle"
@@ -65,10 +65,17 @@
     @pointerdown="$emit('pointer-start', item, $event)"
   >
     <span v-if="isLive" class="live-dot" aria-hidden="true"></span>
-    <BookmarkIcon class="item-icon" :url="item.displayUrl" :label="item.displayTitle || domain" loading="eager" />
+    <BookmarkIcon
+      :glow="false"
+      launcher
+      class="item-icon"
+      :url="item.displayUrl"
+      :label="item.displayTitle || domain"
+      loading="eager"
+    />
     <span class="item-copy">
-      <span class="item-title" :class="{ 'glass-label': item.size !== 'wide' }">{{ item.displayTitle }}</span>
-      <span class="item-domain glass-ink">{{ item.size === 'wide' ? domain : item.displayTitle || domain }}</span>
+      <span class="item-title">{{ item.displayTitle || domain }}</span>
+      <span class="item-domain glass-ink">{{ domain }}</span>
     </span>
   </button>
 </template>
@@ -84,6 +91,7 @@ import { WIDGET_TYPES, getWidgetDefinition, getWidgetSummaryLabel, isWidgetItem 
 import { getGridOrigin, getGridSize, getItemSpan, getUrlDomain } from './workspace.js';
 
 const props = defineProps({
+  originX: { type: Number, default: getGridOrigin().x },
   item: {
     type: Object,
     required: true,
@@ -119,11 +127,10 @@ const isInteractiveWidget = computed(
   () => isWidget.value && getWidgetDefinition(props.item.widgetType)?.interactive === true
 );
 const gridSize = computed(() => getGridSize(props.gridDensity));
-const gridOrigin = computed(() => getGridOrigin());
 const span = computed(() => getItemSpan(props.item.size));
 const itemPosition = computed(() => ({
-  x: gridOrigin.value.x + Math.max(0, props.item.x) * gridSize.value,
-  y: gridOrigin.value.y + Math.max(0, props.item.y) * gridSize.value,
+  x: props.originX + Math.max(0, props.item.x) * gridSize.value,
+  y: Math.max(0, props.item.y) * gridSize.value,
 }));
 const itemStyle = computed(() => ({
   '--grid-size': `${gridSize.value}px`,
@@ -173,8 +180,6 @@ const widgetAriaLabel = computed(() => {
   transition:
     transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1),
     scale 0.42s var(--glass-spring),
-    --glass-hot 0.26s var(--glass-ease),
-    --glass-lift 0.18s ease,
     background-color 0.16s ease,
     border-color 0.16s ease,
     box-shadow 0.16s ease,
@@ -233,6 +238,7 @@ const widgetAriaLabel = computed(() => {
   }
 
   &.widget-item.large {
+    border-radius: var(--glass-radius-lg);
     flex-direction: column;
     align-items: stretch;
     justify-content: space-between;
@@ -241,10 +247,11 @@ const widgetAriaLabel = computed(() => {
   }
 }
 
+.canvas-item.wide:not(.widget-item) {
+  gap: 8px;
+}
+
 .item-icon {
-  width: 50px;
-  height: 50px;
-  border-radius: 50%;
   font-size: 20px;
 }
 
@@ -294,45 +301,6 @@ const widgetAriaLabel = computed(() => {
   overflow-wrap: anywhere;
 }
 
-/* An icon tile names itself in a label under the tile. It waits a moment, so sweeping the pointer
-   across the Canvas does not flash a label on every tile. */
-.canvas-item:not(.wide) .item-title {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 50%;
-  width: max-content;
-  max-width: 168px;
-  padding: 5px 9px;
-  border-radius: var(--glass-radius-sm);
-  font-size: 11.5px;
-  text-align: center;
-  opacity: 0;
-  translate: -50% -4px;
-  scale: 0.94;
-  transform-origin: 50% 0;
-  transition:
-    opacity 0.1s ease,
-    translate 0.1s ease,
-    scale 0.1s ease;
-}
-
-/* It rises out of the tile only after the pointer rests, so sweeping across the Canvas is quiet.
-   The tile has no native tooltip, so this is the only one. */
-.canvas-item:not(.wide):is(:hover, :focus-visible) .item-title {
-  opacity: 1;
-  translate: -50% 0;
-  scale: 1;
-  transition:
-    opacity 0.18s ease 0.45s,
-    translate 0.42s var(--glass-spring) 0.45s,
-    scale 0.42s var(--glass-spring) 0.45s;
-}
-
-.canvas-item:not(.wide):is(.highlighted, .editing, .dragging) .item-title {
-  opacity: 1;
-  translate: -50% 0;
-}
-
 .item-domain {
   max-width: 100%;
   min-width: 0;
@@ -342,11 +310,6 @@ const widgetAriaLabel = computed(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.canvas-item:not(.wide) .item-domain {
-  color: var(--text-sub);
-  font-weight: 550;
 }
 
 .canvas-item.wide {
@@ -366,16 +329,6 @@ const widgetAriaLabel = computed(() => {
   }
   .canvas-item {
     scale: none !important;
-  }
-  /* The label still waits before it appears, but it does not move. */
-  .canvas-item:not(.wide) .item-title {
-    translate: -50% 0;
-    scale: 1;
-    transition-property: opacity;
-    transition-duration: 0s;
-  }
-  .canvas-item:not(.wide):is(:hover, :focus-visible) .item-title {
-    transition: opacity 0s linear 0.45s;
   }
   .nudged,
   .highlighted {

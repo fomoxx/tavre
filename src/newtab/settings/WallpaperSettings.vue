@@ -11,17 +11,13 @@
         :key="preset.id"
         type="button"
         class="wallpaper-card glass-row"
-        :class="{ active: wallpaper.mode === 'preset' && wallpaper.presetId === preset.id }"
-        :aria-pressed="wallpaper.mode === 'preset' && wallpaper.presetId === preset.id"
+        :class="{ active: wallpaper.presetId === preset.id }"
+        :aria-pressed="wallpaper.presetId === preset.id"
         :data-wallpaper-preset="preset.id"
         @click="selectWallpaper(preset)"
       >
-        <span class="wallpaper-thumb" :style="{ background: getWallpaperPreviewBackground(preset, isDarkTheme) }">
-          <span
-            v-if="wallpaper.mode === 'preset' && wallpaper.presetId === preset.id"
-            class="wallpaper-check"
-            aria-hidden="true"
-          >
+        <span class="wallpaper-thumb" :style="{ background: wallpaperPreview(preset) }">
+          <span v-if="wallpaper.presetId === preset.id" class="wallpaper-check" aria-hidden="true">
             <svg viewBox="0 0 16 16" width="11" height="11" fill="none">
               <path
                 d="M3.5 8.2L6.6 11.3L12.6 4.8"
@@ -35,86 +31,8 @@
         </span>
         <span class="wallpaper-card-label">{{ $t(wallpaperLabels[preset.id]) }}</span>
       </button>
-
-      <div class="wallpaper-custom-slot">
-        <button
-          type="button"
-          class="wallpaper-card glass-row"
-          :class="{ active: wallpaper.mode === 'custom' && customWallpaperUrl }"
-          :aria-pressed="wallpaper.mode === 'custom' && !!customWallpaperUrl"
-          data-testid="wallpaper-custom-tile"
-          @click="handleCustomTileClick"
-        >
-          <span
-            class="wallpaper-thumb"
-            :class="{ 'is-empty': !customWallpaperUrl }"
-            :style="
-              customWallpaperUrl
-                ? {
-                    backgroundImage: `url(${customWallpaperUrl})`,
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center',
-                  }
-                : undefined
-            "
-          >
-            <svg
-              v-if="!customWallpaperUrl"
-              class="wallpaper-upload-icon"
-              viewBox="0 0 24 24"
-              width="18"
-              height="18"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M12 16V4" />
-              <path d="m7 9 5-5 5 5" />
-              <path d="M20 16v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2" />
-            </svg>
-            <span v-if="wallpaper.mode === 'custom' && customWallpaperUrl" class="wallpaper-check" aria-hidden="true">
-              <svg viewBox="0 0 16 16" width="11" height="11" fill="none">
-                <path
-                  d="M3.5 8.2L6.6 11.3L12.6 4.8"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </span>
-          </span>
-          <span class="wallpaper-card-label">{{
-            customWallpaperUrl ? $t('wallpaperPresetCustom') : $t('wallpaperUpload')
-          }}</span>
-        </button>
-        <div v-if="customWallpaperExists" class="wallpaper-custom-actions">
-          <button
-            type="button"
-            class="wallpaper-text-action"
-            data-testid="wallpaper-replace-btn"
-            @click="wallpaperInput?.click()"
-          >
-            {{ $t('wallpaperReplace') }}
-          </button>
-          <span class="wallpaper-action-sep" aria-hidden="true">·</span>
-          <button
-            type="button"
-            class="wallpaper-text-action danger"
-            data-testid="wallpaper-remove-btn"
-            @click="removeWallpaper"
-          >
-            {{ $t('wallpaperRemove') }}
-          </button>
-        </div>
-      </div>
-      <input ref="wallpaperInput" type="file" accept="image/*" hidden @change="uploadWallpaper" />
     </div>
-
-    <div v-if="wallpaper.mode === 'custom' || wallpaper.presetId !== 'default'" class="wallpaper-adjustments">
+    <div v-if="wallpaper.presetId !== 'default'" class="wallpaper-adjustments">
       <label class="wallpaper-slider-row">
         <span class="wallpaper-slider-meta">
           <span>{{ $t('wallpaperBlur') }}</span>
@@ -150,67 +68,27 @@
 </template>
 
 <script setup>
-import { computed, getCurrentInstance, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { themeManager, ThemeMode } from '../theme.js';
 import {
-  WALLPAPER_PRESETS,
   applyWallpaper,
-  clearCustomWallpaper,
-  getWallpaperPreviewBackground,
-  loadCustomWallpaper,
   normalizeWallpaper,
-  saveCustomWallpaper,
+  WALLPAPER_PRESETS,
+  getWallpaperPreviewBackground,
 } from '../shared/wallpaper.js';
-
 const props = defineProps({
   modelValue: {
     type: Object,
-    default: () => ({}),
+    default: undefined,
   },
 });
 
 const emit = defineEmits(['update:modelValue']);
-const { proxy } = getCurrentInstance();
-
-const wallpaperInput = ref(null);
-const customWallpaperUrl = ref('');
-const customWallpaperExists = computed(() => Boolean(customWallpaperUrl.value));
 const isDarkTheme = ref(themeManager.getEffectiveTheme?.() === ThemeMode.DARK);
 const wallpaper = computed(() => normalizeWallpaper(props.modelValue));
 let unsubscribeTheme = null;
-
-const wallpaperLabels = {
-  default: 'wallpaperPresetDefault',
-  fjord: 'wallpaperPresetFjord',
-  dune: 'wallpaperPresetDune',
-  sage: 'wallpaperPresetSage',
-  prism: 'wallpaperPresetPrism',
-};
-
-const revokeCustomPreviewUrl = () => {
-  if (customWallpaperUrl.value?.startsWith('blob:')) {
-    URL.revokeObjectURL(customWallpaperUrl.value);
-  }
-  customWallpaperUrl.value = '';
-};
-
-const refreshCustomPreview = async () => {
-  try {
-    const loaded = await loadCustomWallpaper();
-    const nextUrl = loaded?.objectUrl || '';
-    if (
-      customWallpaperUrl.value &&
-      customWallpaperUrl.value !== nextUrl &&
-      customWallpaperUrl.value.startsWith('blob:')
-    ) {
-      URL.revokeObjectURL(customWallpaperUrl.value);
-    }
-    customWallpaperUrl.value = nextUrl;
-  } catch {
-    revokeCustomPreviewUrl();
-  }
-};
-
+const wallpaperPreview = (preset) => getWallpaperPreviewBackground(preset, isDarkTheme.value);
+const wallpaperLabels = { orbit: 'orbitTitle', default: 'wallpaperPresetDefault' };
 const setWallpaper = (value) => {
   void applyWallpaper(value);
   emit('update:modelValue', value);
@@ -220,53 +98,15 @@ const selectWallpaper = (preset) => setWallpaper({ ...wallpaper.value, mode: 'pr
 
 const adjustWallpaper = (key, value) => setWallpaper({ ...wallpaper.value, [key]: Number(value) });
 
-const handleCustomTileClick = () => {
-  if (customWallpaperUrl.value) {
-    setWallpaper({ ...wallpaper.value, mode: 'custom' });
-    return;
-  }
-  wallpaperInput.value?.click();
-};
-
-const uploadWallpaper = async (event) => {
-  const file = event.target.files?.[0];
-  if (!file) return;
-  try {
-    await saveCustomWallpaper(file);
-    await refreshCustomPreview();
-    setWallpaper({ ...wallpaper.value, mode: 'custom' });
-    proxy?.$message?.success(proxy.$t('wallpaperSaved'));
-  } catch (error) {
-    proxy?.$message?.error(
-      proxy.$t(error?.message === 'wallpaperTooLarge' ? 'wallpaperTooLarge' : 'wallpaperInvalidFile')
-    );
-  } finally {
-    event.target.value = '';
-  }
-};
-
-const removeWallpaper = async () => {
-  try {
-    await clearCustomWallpaper();
-    revokeCustomPreviewUrl();
-    setWallpaper({ ...wallpaper.value, mode: 'preset' });
-    proxy?.$message?.success(proxy.$t('wallpaperRemoved'));
-  } catch {
-    proxy?.$message?.error(proxy.$t('wallpaperInvalidFile'));
-  }
-};
-
-onMounted(async () => {
+onMounted(() => {
   if (typeof themeManager.subscribe === 'function') {
     unsubscribeTheme = themeManager.subscribe((effectiveTheme) => {
       isDarkTheme.value = effectiveTheme === ThemeMode.DARK;
     });
   }
-  await refreshCustomPreview();
 });
 
 onUnmounted(() => {
-  revokeCustomPreviewUrl();
   unsubscribeTheme?.();
   unsubscribeTheme = null;
 });
@@ -307,15 +147,8 @@ onUnmounted(() => {
 
 .wallpaper-gallery {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  min-width: 0;
-}
-
-.wallpaper-custom-slot {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   min-width: 0;
 }
 
@@ -323,7 +156,8 @@ onUnmounted(() => {
   width: 100%;
   min-width: 0;
   padding: 6px;
-  border-radius: 10px;
+  border-radius: calc(var(--glass-radius-sm) + 7px);
+  corner-shape: var(--glass-curve, round);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-sub);
@@ -360,22 +194,15 @@ onUnmounted(() => {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  border-radius: 6px;
+  max-height: 124px;
+  border-radius: var(--glass-radius-sm);
+  corner-shape: inherit;
   overflow: hidden;
   border: 1px solid var(--glass-control-border);
   background-color: var(--glass-field-bg);
   display: flex;
   align-items: center;
   justify-content: center;
-
-  &.is-empty {
-    border-style: dashed;
-    background-color: transparent;
-  }
-}
-
-.wallpaper-upload-icon {
-  color: var(--text-muted);
 }
 
 .wallpaper-check {
@@ -402,40 +229,6 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.wallpaper-custom-actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 0 2px;
-}
-
-.wallpaper-text-action {
-  border: none;
-  padding: 1px 2px;
-  background: transparent;
-  color: var(--text-sub);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 550;
-  cursor: pointer;
-
-  &:hover {
-    color: var(--text-main);
-    text-decoration: underline;
-  }
-
-  &.danger:hover {
-    color: var(--status-error);
-  }
-}
-
-.wallpaper-action-sep {
-  color: var(--text-muted);
-  font-size: 11px;
 }
 
 .wallpaper-adjustments {
@@ -510,10 +303,6 @@ onUnmounted(() => {
 }
 
 @media (max-width: 520px) {
-  .wallpaper-gallery {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .wallpaper-adjustments {
     grid-template-columns: 1fr;
     gap: 10px;

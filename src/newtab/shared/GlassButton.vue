@@ -46,7 +46,7 @@ const emit = defineEmits(['click']);
   gap: 6px;
   min-height: 33px;
   padding: 0 14px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-field);
   font: inherit;
   font-size: 12.5px;
   font-weight: 600;

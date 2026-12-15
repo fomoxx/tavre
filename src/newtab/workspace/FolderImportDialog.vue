@@ -154,14 +154,6 @@ watch(
   flex-direction: column;
   gap: 10px;
   min-height: 0;
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
 }
 
 .folder-dialog-hint {

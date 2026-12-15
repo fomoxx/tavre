@@ -65,16 +65,6 @@ export const normalizeStrictTabUrl = (rawUrl = '') => {
 
 export const getTabUrl = (tab = {}) => tab?.url || tab?.pendingUrl || '';
 
-export const isSweepableTab = (
-  tab = {},
-  { currentTabId = null, currentWindowId = null, includePinned = false } = {}
-) => {
-  if (!tab || (currentTabId != null && tab.id === currentTabId)) return false;
-  if (currentWindowId != null && tab.windowId !== currentWindowId) return false;
-  if (!includePinned && tab.pinned) return false;
-  return Boolean(normalizeStrictTabUrl(getTabUrl(tab)));
-};
-
 const compareTabFocusPriority = (a = {}, b = {}, currentWindowId = null) => {
   const boolDiff = (flagA, flagB) => (flagA === flagB ? 0 : flagA ? -1 : 1);
 
@@ -113,10 +103,12 @@ export const pickPreferredTab = (candidates = [], currentWindowId = null) => {
 
 export const buildLiveTabIndex = (tabs = [], { currentWindowId = null, currentTabId = null } = {}) => {
   const byUrl = new Map();
+  const eligibleTabs = [];
   for (const tab of tabs || []) {
     if (!tab || (currentTabId != null && tab.id === currentTabId)) continue;
     const key = normalizeStrictTabUrl(getTabUrl(tab));
     if (!key) continue;
+    eligibleTabs.push(tab);
     const list = byUrl.get(key) || [];
     list.push(tab);
     byUrl.set(key, list);
@@ -138,20 +130,12 @@ export const buildLiveTabIndex = (tabs = [], { currentWindowId = null, currentTa
     return key ? urlSet.has(key) : false;
   };
 
-  return { byUrl, urlSet, getMatches, findLiveTab, hasLiveTab };
+  return { byUrl, eligibleTabs, urlSet, getMatches, findLiveTab, hasLiveTab };
 };
 
-export const findDuplicateTabs = (tabs = [], { currentWindowId = null, currentTabId = null } = {}) => {
-  const byUrl = new Map();
-  for (const tab of tabs || []) {
-    if (!tab || (currentTabId != null && tab.id === currentTabId)) continue;
-    const key = normalizeStrictTabUrl(getTabUrl(tab));
-    if (!key) continue;
-    const group = byUrl.get(key) || [];
-    group.push(tab);
-    byUrl.set(key, group);
-  }
+export const findDuplicateTabs = (tabs = [], options = {}) => duplicatesFromIndex(buildLiveTabIndex(tabs, options));
 
+export function duplicatesFromIndex({ byUrl }) {
   const groups = [];
   const closableTabs = [];
   const duplicateUrlSet = new Set();
@@ -159,7 +143,7 @@ export const findDuplicateTabs = (tabs = [], { currentWindowId = null, currentTa
   for (const [url, group] of byUrl.entries()) {
     if (group.length <= 1) continue;
     duplicateUrlSet.add(url);
-    const survivor = pickPreferredTab(group, currentWindowId);
+    const survivor = group[0];
     const extras = group.filter((tab) => tab !== survivor && !tab.pinned);
     groups.push({ url, survivor, tabs: group, closableTabs: extras });
     closableTabs.push(...extras);
@@ -171,32 +155,52 @@ export const findDuplicateTabs = (tabs = [], { currentWindowId = null, currentTa
     closableTabIds: closableTabs.map((tab) => tab.id).filter((id) => id != null),
     duplicateUrlSet,
   };
-};
+}
 
 export const selectSweepableTabs = (
   tabs = [],
   { currentTabId = null, currentWindowId = null, includePinned = false } = {}
 ) => {
   const eligible = (tabs || [])
-    .filter((tab) => isSweepableTab(tab, { currentTabId, currentWindowId, includePinned }))
+    .filter(
+      (tab) =>
+        tab &&
+        (currentTabId == null || tab.id !== currentTabId) &&
+        (currentWindowId == null || tab.windowId === currentWindowId) &&
+        (includePinned || !tab.pinned)
+    )
     .sort((a, b) => Number(a.index ?? 0) - Number(b.index ?? 0));
 
   const seenUrls = new Set();
   const uniqueTabs = [];
-  const allClosableTabIds = [];
+  const selectedById = new Map();
 
   for (const tab of eligible) {
     const strictUrl = normalizeStrictTabUrl(getTabUrl(tab));
     if (!strictUrl) continue;
-    if (tab.id != null) allClosableTabIds.push(tab.id);
+    if (tab.id != null) selectedById.set(tab.id, { url: getTabUrl(tab), windowId: tab.windowId });
     if (!seenUrls.has(strictUrl)) {
       seenUrls.add(strictUrl);
       uniqueTabs.push({ ...tab, url: getTabUrl(tab), strictUrl });
     }
   }
 
-  return { uniqueTabs, allClosableTabIds };
+  return { uniqueTabs, selectedById };
 };
+
+// Revalidate against a fresh tab snapshot after persistence. A tab may have
+// navigated, been pinned or changed windows while the workspace was saving.
+export function selectSavedTabIds({ selectedById }, items, currentTabs) {
+  const saved = new Set(items.map((item) => normalizeStrictTabUrl(item.cachedUrl)).filter(Boolean));
+  const ids = [];
+  for (const tab of currentTabs) {
+    const before = selectedById.get(tab.id);
+    if (!before || tab.pinned || tab.windowId !== before.windowId || tab.url !== before.url) continue;
+    if (tab.pendingUrl && tab.pendingUrl !== tab.url) continue;
+    if (saved.has(normalizeStrictTabUrl(tab.url))) ids.push(tab.id);
+  }
+  return ids;
+}
 
 export const selectUnopenWorkspaceItems = (items = [], openTabs = [], { currentTabId = null } = {}) => {
   const { urlSet } = buildLiveTabIndex(openTabs, { currentTabId });
@@ -222,6 +226,7 @@ export const selectUnopenWorkspaceItems = (items = [], openTabs = [], { currentT
 
 export const buildWorkspaceFromTabs = ({
   tabs = [],
+  selection,
   existingWorkspaces = [],
   existingSettings = {},
   nameOverride = '',
@@ -232,7 +237,7 @@ export const buildWorkspaceFromTabs = ({
 } = {}) => {
   const workspaces = normalizeWorkspaces(existingWorkspaces);
   const settings = normalizeWorkspaceSettings(existingSettings);
-  const { uniqueTabs } = selectSweepableTabs(tabs);
+  const { uniqueTabs } = selection || selectSweepableTabs(tabs);
   const targetCount = Math.min(uniqueTabs.length, MAX_FOLDER_IMPORT_ITEMS);
   const cells = scanReadingOrderCells({ count: targetCount, maxCols, maxRows, isBlocked });
   const items = cells

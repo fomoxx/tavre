@@ -33,6 +33,7 @@
           v-if="open"
           ref="menuRef"
           role="listbox"
+          :aria-label="ariaLabel || selectedLabel"
           class="glass-select-dropdown glass-panel"
           :style="dropdownStyle"
           @keydown.stop="handleMenuKeydown"
@@ -77,7 +78,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 
 const props = defineProps({
   id: {
@@ -142,6 +143,7 @@ const openMenu = async () => {
   highlightedIndex.value = currentIdx >= 0 ? currentIdx : 0;
   updatePosition();
   open.value = true;
+  if (currentIdx <= 0) return;
   await nextTick();
   const activeOption = menuRef.value?.querySelector('.glass-select-option.selected');
   activeOption?.scrollIntoView?.({ block: 'nearest' });
@@ -238,16 +240,16 @@ watch(
   }
 );
 
-onMounted(() => {
+watch(open, (visible, _, onCleanup) => {
+  if (!visible) return;
   window.addEventListener('pointerdown', handleOutsidePointerDown, true);
   window.addEventListener('resize', handleViewportChange, { passive: true });
   window.addEventListener('scroll', handleViewportChange, true);
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener('pointerdown', handleOutsidePointerDown, true);
-  window.removeEventListener('resize', handleViewportChange);
-  window.removeEventListener('scroll', handleViewportChange, true);
+  onCleanup(() => {
+    window.removeEventListener('pointerdown', handleOutsidePointerDown, true);
+    window.removeEventListener('resize', handleViewportChange);
+    window.removeEventListener('scroll', handleViewportChange, true);
+  });
 });
 </script>
 
@@ -264,7 +266,7 @@ onBeforeUnmount(() => {
   height: 36px;
   min-height: 36px;
   padding: 0 11px 0 12px;
-  border-radius: 10px;
+  border-radius: var(--glass-radius-field);
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
@@ -317,18 +319,10 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   overflow-x: hidden;
   padding: 5px;
-  border-radius: 12px;
+  border-radius: calc(var(--glass-radius-sm) + 6px);
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
 }
 
 .glass-select-option {
@@ -336,7 +330,7 @@ onBeforeUnmount(() => {
   min-height: 32px;
   padding: 6px 10px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--glass-radius-sm);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -374,16 +368,12 @@ onBeforeUnmount(() => {
 
 .glass-select-pop-enter-active,
 .glass-select-pop-leave-active {
-  transition:
-    opacity 130ms var(--glass-ease),
-    transform 130ms var(--glass-ease);
-  transform-origin: top center;
+  transition: opacity 95ms var(--glass-ease);
 }
 
 .glass-select-pop-enter-from,
 .glass-select-pop-leave-to {
   opacity: 0;
-  transform: translateY(-4px) scale(0.98);
 }
 
 @media (prefers-reduced-motion: reduce) {

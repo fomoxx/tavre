@@ -2,6 +2,20 @@
   <div class="header-component" :class="{ active }">
     <div class="search-shell">
       <div v-glass-lens class="search-container glass-surface glass-focus">
+        <svg
+          class="search-loupe"
+          width="21"
+          height="21"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.9"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <circle cx="10.5" cy="10.5" r="7.5" />
+          <path d="m16 16 5 5" />
+        </svg>
         <button
           type="button"
           class="search-library-button glass-row"
@@ -26,14 +40,41 @@
           ref="inputElement"
           type="text"
           :value="searchKey"
+          :aria-label="$t('searchBookmark')"
           :placeholder="$t('searchBookmark')"
           class="search-input glass-ink"
-          autofocus
           @keydown.enter="handleEnterKey"
           @input="(e) => $emit('update:searchKey', e.target.value)"
         />
-        <div v-if="!searchKey" class="hint-key glass-chip">Esc</div>
-        <button v-if="searchKey" class="clear-icon glass-control" type="button" @click="clearInput">
+        <button
+          v-if="!searchKey"
+          type="button"
+          class="hint-key glass-row"
+          :aria-label="$t('searchSectionCommands')"
+          :title="$t('searchSectionCommands') + '  >'"
+          @click="openCommands"
+        >
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m4 5 5 5-5 5m7 0h5" />
+          </svg>
+        </button>
+        <button
+          v-if="searchKey"
+          class="clear-icon glass-control"
+          :aria-label="$t('clearSearch')"
+          type="button"
+          @click="clearInput"
+        >
           <svg
             width="16"
             height="16"
@@ -56,7 +97,7 @@
 <script setup>
 import { ref, onMounted } from 'vue';
 
-const props = defineProps({
+defineProps({
   searchKey: {
     type: String,
     default: '',
@@ -69,6 +110,10 @@ const props = defineProps({
 
 const emit = defineEmits(['update:searchKey', 'enter-key', 'library']);
 
+function openCommands() {
+  emit('update:searchKey', '>');
+  inputElement.value?.focus();
+}
 const inputElement = ref(null);
 
 const clearInput = () => {
@@ -77,8 +122,9 @@ const clearInput = () => {
 };
 
 const handleEnterKey = (e) => {
+  if (e.isComposing || e.keyCode === 229) return;
   e.preventDefault();
-  emit('enter-key', props.searchKey);
+  emit('enter-key', e);
 };
 
 onMounted(() => {
@@ -177,6 +223,51 @@ defineExpose({
   }
 }
 
+.search-loupe {
+  margin: 0 6px 0 16px;
+  color: var(--text-sub);
+  flex-shrink: 0;
+}
+.search-library-button {
+  order: 1;
+  position: relative;
+  margin-left: 8px;
+}
+.search-library-button::before {
+  position: absolute;
+  content: '';
+  width: 1px;
+  height: 20px;
+  left: -8px;
+  background: var(--glass-separator);
+}
+.hint-key {
+  font:
+    500 12px/1 Inter,
+    sans-serif;
+  cursor: pointer;
+  border: 1px solid var(--glass-separator);
+  color: var(--text-sub);
+  user-select: none;
+}
+.clear-icon {
+  cursor: pointer;
+}
+@media (max-width: 620px) {
+  .search-loupe,
+  .hint-key,
+  .search-library-button::before {
+    display: none;
+  }
+  .search-library-button {
+    order: -1;
+    margin-left: 0;
+  }
+  .search-container {
+    gap: 3px;
+    padding-right: 16px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .search-container {
     transition: none !important;

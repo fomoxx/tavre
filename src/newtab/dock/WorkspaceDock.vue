@@ -26,62 +26,68 @@
         ><span v-if="isLive(bookmark.url)" class="dock-overflow-live-dot" aria-hidden="true"></span>
       </button>
     </div>
-    <div
-      ref="shellRef"
-      v-glass-lens
-      class="dock-shell glass-chrome glass-hover"
-      @pointermove="magnify"
-      @pointerleave="releaseMagnify"
-    >
+    <div v-glass-lens class="dock-shell glass-chrome glass-hover">
       <button
         type="button"
-        class="dock-item glass-control dock-translation-btn"
+        class="dock-item dock-tool glass-control dock-translation-btn"
+        aria-haspopup="dialog"
         :title="$t('translation')"
-        @click="openTranslation()"
+        @click="openDialogFrom($event, openTranslation)"
       >
         <TranslationIcon />
       </button>
       <button
         v-if="overflowBookmarks.length"
         type="button"
-        class="dock-item glass-control dock-more"
+        class="dock-item dock-tool glass-control dock-more"
         :title="$t('viewAll')"
         :aria-expanded="overflowOpen"
         @click="overflowOpen = !overflowOpen"
       >
-        +{{ overflowBookmarks.length }}
+        <span>+{{ overflowBookmarks.length }}</span>
       </button>
       <button
         type="button"
-        class="dock-item glass-control dock-launchpad-btn"
+        class="dock-item dock-tool glass-control dock-launchpad-btn"
+        aria-haspopup="dialog"
         :title="$t('viewAll')"
-        @click="openLaunchpad"
+        @click="openDialogFrom($event, openLaunchpad)"
       >
         <span class="dock-launchpad-grid" aria-hidden="true">
           <span v-for="cell in 9" :key="cell" class="dock-launchpad-cell"></span>
         </span>
       </button>
-      <button
-        v-for="bookmark in visiblePinnedBookmarks"
-        :key="getPinnedDockKey(bookmark)"
-        type="button"
-        class="dock-item glass-control"
-        :data-live-tab="isLive(bookmark.url) ? 'true' : undefined"
-        :title="bookmark.title || formatUrlDisplay(bookmark.url)"
-        draggable="true"
-        @click="openDockBookmark(bookmark, $event)"
-        @contextmenu.prevent="showBookmarkContextMenu(bookmark, $event)"
-        @dragstart="handleLaunchpadDragStart(bookmark, $event)"
+      <div
+        v-if="visiblePinnedBookmarks.length"
+        ref="pinsRef"
+        class="dock-pins"
+        @pointermove="magnify"
+        @pointerleave="releaseMagnify"
+        @pointercancel="releaseMagnify"
       >
-        <BookmarkIcon
-          class="dock-icon"
-          :url="bookmark.url"
-          :label="bookmark.title || formatUrlDisplay(bookmark.url)"
-          :glow="false"
-          loading="eager"
-        />
-        <span v-if="isLive(bookmark.url)" class="dock-live-dot" aria-hidden="true"></span>
-      </button>
+        <button
+          v-for="bookmark in visiblePinnedBookmarks"
+          :key="getPinnedDockKey(bookmark)"
+          type="button"
+          class="dock-item glass-control"
+          :data-live-tab="isLive(bookmark.url) ? 'true' : undefined"
+          :title="bookmark.title || formatUrlDisplay(bookmark.url)"
+          draggable="true"
+          @click="openDockBookmark(bookmark, $event)"
+          @contextmenu.prevent="showBookmarkContextMenu(bookmark, $event)"
+          @dragstart="handleLaunchpadDragStart(bookmark, $event)"
+        >
+          <BookmarkIcon
+            launcher
+            class="dock-icon"
+            :url="bookmark.url"
+            :label="bookmark.title || formatUrlDisplay(bookmark.url)"
+            :glow="false"
+            loading="eager"
+          />
+          <span v-if="isLive(bookmark.url)" class="dock-live-dot" aria-hidden="true"></span>
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -90,6 +96,8 @@ import { computed, inject, onMounted, onUnmounted, ref } from 'vue';
 import { dockMagnification, getDockLayoutMetrics } from './layout.js';
 import { getUrlDomain, createBookmarkDragPayload, CANVAS_BOOKMARK_DRAG_MIME } from '../workspace/workspace.js';
 import BookmarkIcon from '../shared/BookmarkIcon.vue';
+import { openDialogFrom } from '../shared/dialogFocus.js';
+import { setRoundedDragImage } from '../shared/dragImage.js';
 import TranslationIcon from '../shared/TranslationIcon.vue';
 import { toast } from '../shared/glassToast.js';
 import { translate as t } from '../locales/index.js';
@@ -98,53 +106,65 @@ const openBookmark = inject('openBookmark');
 const openTranslation = inject('openTranslationDialog', () => {});
 const pinnedBookmarks = inject('pinnedBookmarks', ref([]));
 const liveTabs = inject('liveTabs', null);
+const settings = inject('settings');
 const dockRef = ref(null),
   overflowOpen = ref(false);
 const closeOutside = (event) => {
   if (!dockRef.value?.contains(event.target)) overflowOpen.value = false;
 };
 const viewportWidth = ref(window.innerWidth);
+const viewportHeight = ref(window.innerHeight);
 const resize = () => {
+  viewportHeight.value = window.innerHeight;
   viewportWidth.value = window.innerWidth;
 };
 onMounted(() => {
   window.addEventListener('resize', resize);
   window.addEventListener('pointerdown', closeOutside);
+  reducedMotion.addEventListener('change', releaseMagnify);
 });
 onUnmounted(() => {
   window.removeEventListener('resize', resize);
   window.removeEventListener('pointerdown', closeOutside);
+  reducedMotion.removeEventListener('change', releaseMagnify);
   cancelAnimationFrame(magnifyFrame);
 });
 
-// Items swell toward the pointer and settle back when it leaves. Only transforms change, so the
-// Dock's width and layout stay fixed.
-const shellRef = ref(null);
+// Only pinned sites track proximity. Measure the strip once before writing any transforms.
+const pinsRef = ref(null);
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 let magnifyFrame = 0;
-let pointerX = null;
+let pointerX = 0;
 const paintMagnify = () => {
   magnifyFrame = 0;
-  for (const item of shellRef.value?.querySelectorAll('.dock-item') || []) {
-    if (pointerX === null) {
-      item.style.removeProperty('--mag');
-      continue;
-    }
-    const rect = item.getBoundingClientRect();
-    const scale = dockMagnification(pointerX - (rect.left + rect.width / 2), item.offsetWidth, dockMetrics.value.gap);
+  const pins = pinsRef.value;
+  if (!pins) return;
+  const { itemSize, gap } = dockMetrics.value;
+  let distance = pointerX - pins.getBoundingClientRect().left - itemSize / 2;
+  for (const item of pins.children) {
+    const scale = dockMagnification(distance, itemSize, gap);
     item.style.setProperty('--mag', scale.toFixed(3));
+    distance -= itemSize + gap;
   }
 };
 const magnify = (event) => {
-  if (event.pointerType !== 'mouse' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  if (event.pointerType !== 'mouse' || reducedMotion.matches) return;
   pointerX = event.clientX;
   magnifyFrame ||= requestAnimationFrame(paintMagnify);
 };
 const releaseMagnify = () => {
-  pointerX = null;
-  magnifyFrame ||= requestAnimationFrame(paintMagnify);
+  cancelAnimationFrame(magnifyFrame);
+  magnifyFrame = 0;
+  for (const item of pinsRef.value?.children || []) item.style.removeProperty('--mag');
 };
 const getPinnedDockKey = (bookmark) => bookmark.bookmarkKey || bookmark.url || bookmark.id;
-const dockMetrics = computed(() => getDockLayoutMetrics(viewportWidth.value, pinnedBookmarks.value.length, 2));
+const dockMetrics = computed(() =>
+  getDockLayoutMetrics(viewportWidth.value, pinnedBookmarks.value.length, 2, {
+    showActionBar: settings.value.showActionBar !== false,
+    showWallpaperButton: settings.value.showWallpaperButton !== false,
+    short: viewportHeight.value <= 540,
+  })
+);
 const visiblePinnedBookmarks = computed(() => pinnedBookmarks.value.slice(0, dockMetrics.value.visiblePinnedCount));
 const overflowBookmarks = computed(() => pinnedBookmarks.value.slice(dockMetrics.value.visiblePinnedCount));
 const dockStyleVars = computed(() => ({
@@ -156,8 +176,6 @@ const dockStyleVars = computed(() => ({
   '--dock-pad-y': `${dockMetrics.value.padY}px`,
   '--dock-icon-size': `${dockMetrics.value.iconSize}px`,
   '--dock-fallback-size': `${dockMetrics.value.fallbackFontSize}px`,
-  '--dock-item-radius': `${dockMetrics.value.itemRadius}px`,
-  '--dock-shell-radius': `${dockMetrics.value.shellRadius}px`,
 }));
 
 const openLaunchpad = () => emit('library');
@@ -180,6 +198,8 @@ const openDockBookmark = async (bookmark, event) => {
   openBookmark(bookmark.url, getOpenOptionsFromEvent(event));
 };
 const handleLaunchpadDragStart = (bookmark, event) => {
+  releaseMagnify();
+  setRoundedDragImage(event);
   event.dataTransfer.effectAllowed = 'copy';
   event.dataTransfer.setData(CANVAS_BOOKMARK_DRAG_MIME, createBookmarkDragPayload(bookmark));
 };
@@ -188,7 +208,7 @@ const handleLaunchpadDragStart = (bookmark, event) => {
 .dock-wrap {
   position: fixed;
   left: 50%;
-  bottom: 16px;
+  bottom: var(--dock-bottom, 24px);
   z-index: 12;
   width: min(var(--dock-max-width), calc(100vw - 32px));
   transform: translateX(-50%);
@@ -201,44 +221,81 @@ const handleLaunchpadDragStart = (bookmark, event) => {
   width: var(--dock-shell-width);
   max-width: 100%;
   padding: var(--dock-pad-y) var(--dock-pad-x);
-  border-radius: var(--dock-shell-radius);
+  // Both the tool wells and the pinned marks use the same curvature.
+  @supports (corner-shape: superellipse(1.5)) {
+    --glass-radius-dock-item: calc(var(--dock-item-size) / 2 - 4px);
+    --glass-mark-radius: calc(var(--dock-icon-size) / 2 - 4px);
+  }
+  --rim-radius: calc(var(--glass-radius-dock-item) + var(--dock-pad-y));
+  border-radius: calc(var(--rim-radius) + 1px);
+  corner-shape: var(--glass-curve, round);
   display: flex;
   flex-shrink: 0;
   gap: var(--dock-gap);
   pointer-events: auto;
   transition:
-    --glass-hot 0.26s var(--glass-ease),
-    --glass-lift 0.18s ease,
     box-shadow 0.22s ease,
     background-color 0.18s ease;
 }
 
 .dock-item {
   position: relative;
+  padding: 0;
   width: var(--dock-item-size);
   height: var(--dock-item-size);
-  border-radius: var(--dock-item-radius);
+  border-radius: var(--glass-radius-dock-item);
+  corner-shape: var(--glass-curve, round);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  /* --mag is set from the pointer by the magnification above; a press sinks the item a little. */
-  scale: ~'calc(var(--mag, 1) * var(--press, 1))';
-  translate: ~'0 calc((1 - var(--mag, 1)) * 14px)';
-  transform-origin: 50% 100%;
-  transition:
-    scale 0.2s var(--glass-ease),
-    translate 0.2s var(--glass-ease),
-    background-color 0.16s ease,
-    box-shadow 0.18s ease;
+  flex-shrink: 0;
 
-  &:hover {
-    box-shadow:
-      var(--glass-control-edge),
-      0 10px 22px rgba(0, 0, 0, 0.12);
+  > * {
+    pointer-events: none;
   }
+}
 
-  &:active {
-    --press: 0.92;
+// Keep the glass and the hit area still. The glyph moves as one piece, around its centre.
+.dock-tool > * {
+  transition: transform var(--glass-dur) var(--glass-ease);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .dock-tool:hover > * {
+    transform: scale(1.08);
+    transition-duration: 140ms;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dock-tool:active > * {
+    transform: scale(0.96);
+    transition-duration: 80ms;
+  }
+}
+
+.dock-translation-btn {
+  --dock-icon-size: 32px;
+}
+
+.dock-pins {
+  // The strip owns the zoom. Do not also move every favicon with the glass reflection.
+  --glass-hot: 0;
+  --glass-control-hover: transparent;
+  display: flex;
+  gap: var(--dock-gap);
+}
+
+.dock-item[draggable] {
+  background: none;
+  border: 0;
+  box-shadow: none;
+
+  @media (prefers-reduced-motion: no-preference) {
+    &:active .dock-icon {
+      --press: 0.92;
+      transition-duration: 80ms;
+    }
   }
 }
 
@@ -246,12 +303,16 @@ const handleLaunchpadDragStart = (bookmark, event) => {
   width: var(--dock-icon-size);
   height: var(--dock-icon-size);
   font-size: var(--dock-fallback-size);
-  transition: transform 0.18s ease;
+  scale: ~'calc(var(--mag, 1) * var(--press, 1))';
+  translate: ~'0 calc((1 - var(--mag, 1)) * 12px)';
+  transition:
+    scale 0.2s var(--glass-ease),
+    translate 0.2s var(--glass-ease);
 }
 
 .dock-live-dot {
   position: absolute;
-  bottom: 2px;
+  bottom: -6px;
   left: 50%;
   transform: translateX(-50%);
   width: 5px;
@@ -276,39 +337,17 @@ const handleLaunchpadDragStart = (bookmark, event) => {
 
 .dock-launchpad-grid {
   display: grid;
-  grid-template-columns: repeat(3, 5px);
+  grid-template-columns: repeat(3, 4px);
   gap: 4px;
-  transition: transform 0.18s ease;
 }
 
 .dock-launchpad-cell {
-  width: 5px;
-  height: 5px;
-  border-radius: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 1.5px;
   background: currentColor;
-  transition:
-    transform 0.16s ease,
-    background-color 0.16s ease;
 }
 
-.dock-launchpad-btn:hover .dock-launchpad-cell {
-  background: var(--text-main);
-}
-
-.dock-launchpad-btn:hover .dock-launchpad-cell:nth-child(2),
-.dock-launchpad-btn:hover .dock-launchpad-cell:nth-child(4),
-.dock-launchpad-btn:hover .dock-launchpad-cell:nth-child(6),
-.dock-launchpad-btn:hover .dock-launchpad-cell:nth-child(8) {
-  transform: scale(0.72);
-}
-
-.dock-translation-btn:hover :deep(.translation-icon) {
-  color: var(--text-main);
-}
-
-.dock-item {
-  flex-shrink: 0;
-}
 .dock-more {
   font-size: 14px;
   font-weight: 650;

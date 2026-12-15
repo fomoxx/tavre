@@ -13,52 +13,23 @@ export const WALLPAPER_PRESETS = [
     darkSwatch: '#131823',
   },
   {
-    id: 'fjord',
-    lightGradient:
-      'radial-gradient(64vw 56vh at 16% 18%, rgba(138, 218, 224, 0.72), transparent 64%), radial-gradient(62vw 58vh at 84% 78%, rgba(143, 180, 232, 0.78), transparent 66%), radial-gradient(50vw 44vh at 54% 44%, rgba(238, 247, 252, 0.55), transparent 60%), linear-gradient(135deg, #d7eff2 0%, #9ac7d6 48%, #c9dbf0 100%)',
-    darkGradient:
-      'radial-gradient(64vw 56vh at 18% 20%, rgba(26, 128, 146, 0.58), transparent 64%), radial-gradient(62vw 58vh at 82% 76%, rgba(44, 92, 164, 0.62), transparent 66%), radial-gradient(50vw 44vh at 52% 48%, rgba(12, 34, 52, 0.55), transparent 60%), linear-gradient(135deg, #0b2436 0%, #174c5b 50%, #132038 100%)',
-    lightSwatch: '#9ac7d6',
-    darkSwatch: '#174c5b',
-  },
-  {
-    id: 'dune',
-    lightGradient:
-      'radial-gradient(64vw 56vh at 20% 22%, rgba(252, 222, 178, 0.78), transparent 64%), radial-gradient(62vw 58vh at 82% 76%, rgba(224, 172, 138, 0.74), transparent 66%), radial-gradient(50vw 44vh at 55% 46%, rgba(255, 248, 236, 0.52), transparent 60%), linear-gradient(135deg, #f8ebd4 0%, #dfc09b 50%, #efd2ba 100%)',
-    darkGradient:
-      'radial-gradient(64vw 56vh at 18% 20%, rgba(176, 108, 56, 0.52), transparent 64%), radial-gradient(62vw 58vh at 82% 78%, rgba(122, 68, 72, 0.56), transparent 66%), radial-gradient(50vw 44vh at 52% 48%, rgba(34, 24, 26, 0.55), transparent 60%), linear-gradient(135deg, #2d1f1d 0%, #5b3b28 50%, #232533 100%)',
-    lightSwatch: '#dfc09b',
-    darkSwatch: '#5b3b28',
-  },
-  {
-    id: 'sage',
-    lightGradient:
-      'radial-gradient(64vw 56vh at 18% 20%, rgba(208, 234, 200, 0.78), transparent 64%), radial-gradient(62vw 58vh at 84% 76%, rgba(154, 204, 186, 0.74), transparent 66%), radial-gradient(50vw 44vh at 50% 48%, rgba(244, 250, 242, 0.52), transparent 60%), linear-gradient(135deg, #e7efe0 0%, #b4d1bc 50%, #d5e6dc 100%)',
-    darkGradient:
-      'radial-gradient(64vw 56vh at 20% 20%, rgba(44, 118, 92, 0.56), transparent 64%), radial-gradient(62vw 58vh at 82% 76%, rgba(48, 92, 116, 0.58), transparent 66%), radial-gradient(50vw 44vh at 52% 48%, rgba(14, 30, 27, 0.55), transparent 60%), linear-gradient(135deg, #102420 0%, #224d3f 50%, #182634 100%)',
-    lightSwatch: '#b4d1bc',
-    darkSwatch: '#224d3f',
-  },
-  {
-    id: 'prism',
-    lightGradient:
-      'radial-gradient(62vw 54vh at 16% 20%, rgba(246, 198, 224, 0.72), transparent 62%), radial-gradient(64vw 56vh at 82% 24%, rgba(178, 208, 248, 0.74), transparent 64%), radial-gradient(62vw 56vh at 54% 84%, rgba(182, 236, 218, 0.72), transparent 66%), linear-gradient(135deg, #f5e2ef 0%, #d2def7 50%, #dcf2ea 100%)',
-    darkGradient:
-      'radial-gradient(62vw 54vh at 18% 20%, rgba(124, 74, 168, 0.54), transparent 62%), radial-gradient(64vw 56vh at 82% 24%, rgba(52, 108, 176, 0.56), transparent 64%), radial-gradient(62vw 56vh at 54% 84%, rgba(32, 126, 124, 0.48), transparent 66%), linear-gradient(135deg, #1d1a38 0%, #3a2a5e 48%, #152b3d 100%)',
-    lightSwatch: '#d2def7',
-    darkSwatch: '#3a2a5e',
+    id: 'orbit',
+    lightGradient: 'var(--orbit-wallpaper)',
+    darkGradient: 'var(--orbit-wallpaper)',
+    previewLight: 'var(--orbit-day) center / cover',
+    previewDark: 'var(--orbit-day) center / cover',
   },
 ];
 
-export const DEFAULT_WALLPAPER = { mode: 'preset', presetId: 'default', blur: 0, dim: 0 };
+export const DEFAULT_WALLPAPER = { mode: 'preset', presetId: 'orbit', blur: 0, dim: 0 };
 
 const clamp = (value, max) => (Number.isFinite(Number(value)) ? Math.max(0, Math.min(max, Number(value))) : 0);
 
 /** Normalize persisted wallpaper configuration and clamp slider bounds. */
-export function normalizeWallpaper(raw = {}) {
+export function normalizeWallpaper(raw = DEFAULT_WALLPAPER) {
   return {
-    mode: raw?.mode === 'custom' ? 'custom' : 'preset',
-    presetId: WALLPAPER_PRESETS.some((preset) => preset.id === raw?.presetId) ? raw.presetId : 'default',
+    mode: 'preset',
+    presetId: raw?.mode !== 'custom' && ['orbit', 'landmarks'].includes(raw?.presetId) ? 'orbit' : 'default',
     blur: clamp(raw?.blur, 32),
     dim: clamp(raw?.dim, 60),
   };
@@ -72,24 +43,17 @@ export function getWallpaperPreviewBackground(preset, isDark = false) {
 }
 
 /** Resolve light/dark CSS wallpaper tokens without ever permitting remote HTTP/HTTPS URLs. */
-export function resolveWallpaperCss(wallpaper, { customUrl = null } = {}) {
+export function resolveWallpaperCss(wallpaper) {
   const value = normalizeWallpaper(wallpaper);
   const preset = WALLPAPER_PRESETS.find((item) => item.id === value.presetId);
-  const hasCustom =
-    value.mode === 'custom' && typeof customUrl === 'string' && /^(blob:|data:image\/)/i.test(customUrl);
-  const escapedUrl = hasCustom
-    ? `url("${customUrl.replace(/["\\\n\r\f]/g, (ch) => `\\${ch.codePointAt(0).toString(16)} `)}")`
-    : null;
-
   return {
     mode: value.mode,
     presetId: value.presetId,
-    hasCustom,
-    lightImage: escapedUrl || preset.lightGradient,
-    darkImage: escapedUrl || preset.darkGradient,
+    lightImage: preset.lightGradient,
+    darkImage: preset.darkGradient,
     blurPx: value.blur,
     dimOpacity: value.dim / 100,
-    isPresetDefault: !hasCustom && value.presetId === 'default',
+    isPresetDefault: value.presetId === 'default',
   };
 }
 
@@ -166,41 +130,13 @@ export async function clearCustomWallpaper(options = {}) {
   return exists;
 }
 
-let trackedUrl = null;
-let applyToken = 0;
-
-/**
- * Apply wallpaper variables onto :root while guarding against out-of-order async IndexedDB loads
- * and revoking stale object URLs once replaced.
- */
+// Retain the IndexedDB helpers for old installations. Applying a preset
+// never reads, rewrites or deletes a previously uploaded image.
 export async function applyWallpaper(wallpaper, options = {}) {
-  const token = ++applyToken;
-  const urlApi = options.URL || globalThis.URL;
-  let customUrl = options.customUrl;
-  let nextUrl = null;
-
-  if (normalizeWallpaper(wallpaper).mode === 'custom' && !customUrl) {
-    try {
-      nextUrl = (await loadCustomWallpaper(options))?.objectUrl || null;
-      customUrl = nextUrl;
-    } catch {
-      // Missing or unavailable local IndexedDB images gracefully fall back to the active preset.
-    }
-  }
-
-  if (token !== applyToken) {
-    if (nextUrl) urlApi?.revokeObjectURL?.(nextUrl);
-    return resolveWallpaperCss(wallpaper);
-  }
-
-  if (trackedUrl && trackedUrl !== nextUrl) {
-    urlApi?.revokeObjectURL?.(trackedUrl);
-  }
-  trackedUrl = nextUrl;
-
-  const result = resolveWallpaperCss(wallpaper, { customUrl });
+  const result = resolveWallpaperCss(wallpaper);
   const root = (options.document || globalThis.document)?.documentElement;
   if (root?.dataset) {
+    root.dataset.landscape = result.isPresetDefault ? '' : 'orbit';
     root.dataset.wallpaperActive = result.isPresetDefault ? 'false' : 'true';
   }
   const style = root?.style;
